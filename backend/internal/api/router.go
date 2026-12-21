@@ -1,0 +1,103 @@
+package api
+
+import (
+	"net/http"
+
+	"github.com/koan0717/ios-game-server-app/backend/internal/auth"
+	"github.com/koan0717/ios-game-server-app/backend/internal/config"
+	"github.com/koan0717/ios-game-server-app/backend/internal/models"
+	"github.com/koan0717/ios-game-server-app/backend/internal/monitor"
+	"github.com/koan0717/ios-game-server-app/backend/internal/runtime"
+	"github.com/koan0717/ios-game-server-app/backend/internal/store"
+)
+
+// Server wires all HTTP and WebSocket routes for GameForge.
+type Server struct {
+	cfg     *config.Config
+	store   *store.Store
+	auth    *auth.Service
+	mgr     *runtime.Manager
+	monitor *monitor.Monitor
+	mux     *http.ServeMux
+	handler http.Handler
+}
+
+// NewServer constructs an API Server and registers every route on Go 1.22+ ServeMux.
+func NewServer(cfg *config.Config, st *store.Store, authSvc *auth.Service, mgr *runtime.Manager, mon *monitor.Monitor) *Server {
+	s := &Server{
+		cfg:     cfg,
+		store:   st,
+		auth:    authSvc,
+		mgr:     mgr,
+		monitor: mon,
+		mux:     http.NewServeMux(),
+	}
+
+	// Keep store synchronized when mock console runs `stop` or `whitelist` commands.
+	mgr.Mock().SetCallbacks(
+		func(serverID string) {
+			_, _ = st.UpdateServer(serverID, func(srv *models.GameServer) {
+				srv.Status = models.StatusStopped
+				srv.CPUPercent = 0
+				srv.MemoryUsedMb = 0
+				srv.OnlinePlayers = 0
+			})
+			mon.BroadcastStatus(serverID, models.StatusStopped)
+		},
+		func(serverID string, enabled bool, list []string) {
+			_, _ = st.UpdateServer(serverID, func(srv *models.GameServer) {
+				srv.Config.WhitelistEnabled = enabled
+				srv.Config.Whitelist = append([]string{}, list...)
+			})
+		},
+	)
+
+	s.registerRoutes()
+	s.handler = corsMiddleware(s.mux)
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.handler.ServeHTTP(w, r)
+}
+
+func (s *Server) registerRoutes() {
+	// Health & Auth
+	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	s.mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
+	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	s.mux.HandleFunc("GET /api/v1/auth/me", s.auth.Middleware(s.handleMe))
+
+	// Hosts (Authenticated)
+	s.mux.HandleFunc("GET /api/v1/hosts", s.auth.Middleware(s.handleListHosts))
+	s.mux.HandleFunc("POST /api/v1/hosts", s.auth.Middleware(s.handleCreateHost))
+	s.mux.HandleFunc("PUT /api/v1/hosts/{id}", s.auth.Middleware(s.handleUpdateHost))
+	s.mux.HandleFunc("DELETE /api/v1/hosts/{id}", s.auth.Middleware(s.handleDeleteHost))
+	s.mux.HandleFunc("POST /api/v1/hosts/{id}/ping", s.auth.Middleware(s.handlePingHost))
+
+	// Templates (Public)
+	s.mux.HandleFunc("GET /api/v1/templates", s.handleListTemplates)
+
+	// Game Servers (Authenticated)
+	s.mux.HandleFunc("GET /api/v1/servers", s.auth.Middleware(s.handleListServers))
+	s.mux.HandleFunc("POST /api/v1/servers", s.auth.Middleware(s.handleCreateServer))
+	s.mux.HandleFunc("GET /api/v1/servers/{id}", s.auth.Middleware(s.handleGetServer))
+	s.mux.HandleFunc("DELETE /api/v1/servers/{id}", s.auth.Middleware(s.handleDeleteServer))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/start", s.auth.Middleware(s.handleStartServer))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/stop", s.auth.Middleware(s.handleStopServer))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/restart", s.auth.Middleware(s.handleRestartServer))
+	s.mux.HandleFunc("GET /api/v1/servers/{id}/metrics", s.auth.Middleware(s.handleGetMetrics))
+	s.mux.HandleFunc("GET /api/v1/servers/{id}/logs", s.auth.Middleware(s.handleGetLogs))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/command", s.auth.Middleware(s.handleSendCommand))
+	s.mux.HandleFunc("GET /api/v1/servers/{id}/console", s.auth.Middleware(s.handleConsoleWS))
+	s.mux.HandleFunc("GET /api/v1/servers/{id}/config", s.auth.Middleware(s.handleGetConfig))
+	s.mux.HandleFunc("PUT /api/v1/servers/{id}/config", s.auth.Middleware(s.handleUpdateConfig))
+	s.mux.HandleFunc("GET /api/v1/servers/{id}/backups", s.auth.Middleware(s.handleListBackups))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/backups", s.auth.Middleware(s.handleCreateBackup))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/backups/{backupId}/restore", s.auth.Middleware(s.handleRestoreBackup))
+	s.mux.HandleFunc("DELETE /api/v1/servers/{id}/backups/{backupId}", s.auth.Middleware(s.handleDeleteBackup))
+
+	// LAN Multiplayer Rooms (accessible to authenticated users and guest participants)
+	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}", s.handleGetRoom)
+	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}/ws", s.handleRoomWS)
+}
