@@ -14,13 +14,14 @@ const AppVersion = "1.0.0"
 
 // Config holds runtime configuration for the GameForge backend server.
 type Config struct {
-	Port               string
-	DataDir            string
-	JWTSecret          string
-	RuntimeMode        string // "auto" | "docker" | "mock"
-	PublicHost         string
-	DockerSock         string
-	SeedSampleServers  bool
+	Port              string
+	DataDir           string
+	JWTSecret         string
+	RuntimeMode       string // "auto" | "docker" | "mock"
+	PublicHost        string
+	DockerSock        string
+	SeedSampleServers bool
+	WebDir            string
 }
 
 // Load reads configuration from environment variables with safe defaults and
@@ -38,6 +39,7 @@ func Load() (*Config, error) {
 	publicHost := envOrDefault("PUBLIC_HOST", "127.0.0.1")
 	dockerSock := envOrDefault("DOCKER_SOCK", "/var/run/docker.sock")
 	seedSamples, _ := strconv.ParseBool(envOrDefault("SEED_SAMPLE_SERVERS", "false"))
+	webDir := strings.TrimSpace(os.Getenv("WEB_DIR"))
 
 	for _, dir := range []string{
 		dataDir,
@@ -66,6 +68,7 @@ func Load() (*Config, error) {
 		PublicHost:        publicHost,
 		DockerSock:        dockerSock,
 		SeedSampleServers: seedSamples,
+		WebDir:            webDir,
 	}, nil
 }
 

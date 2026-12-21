@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -608,5 +609,104 @@ func TestLanRoomWebSocketJoinChatReadyStart(t *testing.T) {
 	decodeBody(t, resp, &roomState)
 	if roomState.RoomCode != code || roomState.State != models.RoomStatePlaying || len(roomState.Players) != 2 {
 		t.Fatalf("unexpected room state: %+v", roomState)
+	}
+}
+
+func TestWebDirServing(t *testing.T) {
+	dataDir := t.TempDir()
+	webDir := t.TempDir()
+
+	indexContent := "<!doctype html><html><body>GameForge SPA</body></html>"
+	helloContent := "hello-static"
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte(indexContent), 0o644); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "hello.txt"), []byte(helloContent), 0o644); err != nil {
+		t.Fatalf("write hello.txt: %v", err)
+	}
+
+	cfg := &config.Config{
+		Port:        "8080",
+		DataDir:     dataDir,
+		JWTSecret:   "test-secret-key-for-webdir-tests-12345",
+		RuntimeMode: "mock",
+		PublicHost:  "127.0.0.1",
+		DockerSock:  "/nonexistent/docker.sock",
+		WebDir:      webDir,
+	}
+	mgr := runtime.NewManager("mock", cfg.DockerSock, cfg.DataDir)
+	st, err := store.Open(store.Options{
+		DataDir:         cfg.DataDir,
+		Port:            cfg.Port,
+		PublicHost:      cfg.PublicHost,
+		DockerAvailable: false,
+		RuntimeMode:     mgr.ContainerMode(),
+	})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	authSvc := auth.NewService(cfg.JWTSecret)
+	mon := monitor.New(st, mgr, 50*time.Millisecond)
+	apiSrv := NewServer(cfg, st, authSvc, mgr, mon)
+	ts := httptest.NewServer(apiSrv)
+	defer func() {
+		mon.Stop()
+		ts.Close()
+	}()
+
+	c := ts.Client()
+
+	// Root serves index.html
+	resp, err := c.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatalf("GET /: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "GameForge SPA") {
+		t.Fatalf("GET / unexpected response: %d %q", resp.StatusCode, string(body))
+	}
+
+	// Static file serves hello.txt
+	resp, err = c.Get(ts.URL + "/hello.txt")
+	if err != nil {
+		t.Fatalf("GET /hello.txt: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != helloContent {
+		t.Fatalf("GET /hello.txt unexpected response: %d %q", resp.StatusCode, string(body))
+	}
+
+	// Unknown SPA route falls back to index.html
+	resp, err = c.Get(ts.URL + "/servers/abc")
+	if err != nil {
+		t.Fatalf("GET /servers/abc: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "GameForge SPA") {
+		t.Fatalf("GET /servers/abc unexpected response: %d %q", resp.StatusCode, string(body))
+	}
+
+	// API route still returns 200 JSON
+	resp, err = c.Get(ts.URL + "/api/v1/health")
+	if err != nil {
+		t.Fatalf("GET /api/v1/health: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("GET /api/v1/health unexpected response: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	resp.Body.Close()
+
+	// Unknown API route returns JSON 404 (not index.html)
+	resp, err = c.Get(ts.URL + "/api/v1/nonexistent")
+	if err != nil {
+		t.Fatalf("GET /api/v1/nonexistent: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("GET /api/v1/nonexistent unexpected response: %d %q %q", resp.StatusCode, resp.Header.Get("Content-Type"), string(body))
 	}
 }

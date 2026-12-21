@@ -146,6 +146,9 @@ go run ./cmd/server
 
 # モックモード＋サンプルサーバー付きで起動したい場合
 RUNTIME_MODE=mock SEED_SAMPLE_SERVERS=true go run ./cmd/server
+
+# ビルド済み Flutter Web UI と同一ポート (:8080) で 1 プロセス配信する場合
+RUNTIME_MODE=mock SEED_SAMPLE_SERVERS=true WEB_DIR=../mobile/build/web go run ./cmd/server
 ```
 
 > **Note:** `DockerRuntime` は `/v1.41` のような古いバージョン固定プレフィックスを使わず、`http://docker/_ping` や `/info` などの **バージョンレスパス** で Unix ソケット通信するため、Docker Engine API 1.57+ でもそのまま動作します。
@@ -161,6 +164,7 @@ RUNTIME_MODE=mock SEED_SAMPLE_SERVERS=true go run ./cmd/server
 | `PUBLIC_HOST` | `127.0.0.1` | レスポンスの `connectAddress` に埋め込むホスト名または IP |
 | `DOCKER_SOCK` | `/var/run/docker.sock` | Docker Engine Unix ソケットパス |
 | `SEED_SAMPLE_SERVERS` | `false` | `true` のとき空のストアにサンプルサーバーを初期投入 |
+| `WEB_DIR` | `""`（無効） | ビルド済み Flutter Web などの静的ファイル配信ディレクトリ（SPA フォールバック対応・`/api/*` は JSON 404） |
 
 ---
 
@@ -188,7 +192,7 @@ flutter run
 - **Web ビルド**
   - 条件付きエクスポート（`local_lan_server.dart` -> `local_lan_server_io.dart` / `local_lan_server_stub.dart`）により `dart:io` 依存なくクリーンにビルドできます。
   - Web ブラウザのサンドボックス制約により **端末内 LAN ルームサーバーは非対応**（`isSupported = false`）ですが、リモートバックエンドの `lan-room` テンプレートやデモモードはそのまま利用できます。
-  - ビルド: `flutter build web`
+  - ビルド: `flutter build web`（ビルド後に `WEB_DIR=../mobile/build/web go run ./cmd/server` を実行すれば、Go バックエンド単体・1 URL `http://localhost:8080` で Web UI と API を同時配信できます）
 
 ---
 

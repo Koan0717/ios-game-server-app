@@ -27,6 +27,9 @@ func main() {
 	mgr := runtime.NewManager(cfg.RuntimeMode, cfg.DockerSock, cfg.DataDir)
 	log.Printf("GameForge backend v%s starting (runtime=%s, dockerAvailable=%v, dataDir=%s)",
 		config.AppVersion, mgr.ContainerMode(), mgr.DockerAvailable(), cfg.DataDir)
+	if cfg.WebDir != "" {
+		log.Printf("serving static web UI from %s", cfg.WebDir)
+	}
 
 	st, err := store.Open(store.Options{
 		DataDir:           cfg.DataDir,

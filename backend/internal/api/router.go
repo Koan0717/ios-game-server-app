@@ -2,6 +2,9 @@ package api
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/koan0717/ios-game-server-app/backend/internal/auth"
 	"github.com/koan0717/ios-game-server-app/backend/internal/config"
@@ -100,4 +103,38 @@ func (s *Server) registerRoutes() {
 	// LAN Multiplayer Rooms (accessible to authenticated users and guest participants)
 	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}", s.handleGetRoom)
 	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}/ws", s.handleRoomWS)
+
+	// Optional static web UI serving (e.g. built Flutter Web bundle for single-origin hosting)
+	if s.cfg.WebDir != "" {
+		s.mux.Handle("GET /", spaFileHandler(s.cfg.WebDir))
+	}
+}
+
+func spaFileHandler(webDir string) http.Handler {
+	absRoot, err := filepath.Abs(webDir)
+	if err != nil {
+		absRoot = filepath.Clean(webDir)
+	}
+	indexPath := filepath.Join(absRoot, "index.html")
+	prefix := absRoot + string(os.PathSeparator)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+
+		rel := strings.TrimPrefix(filepath.Clean("/"+r.URL.Path), "/")
+		candidate := filepath.Join(absRoot, rel)
+		if candidate != absRoot && !strings.HasPrefix(candidate, prefix) {
+			writeError(w, http.StatusBadRequest, "invalid path")
+			return
+		}
+
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			http.ServeFile(w, r, candidate)
+			return
+		}
+		http.ServeFile(w, r, indexPath)
+	})
 }
