@@ -312,6 +312,22 @@ Array fields are always returned as `[]` (never `null`), and map fields as `{}`.
 
 ---
 
+## Reverse Tunnel Relay (External Access for Android / LAN)
+
+Allows Android devices (including 4G/5G/CGNAT networks) and home PCs to expose local game servers through outbound WebSocket tunneling without manual router port forwarding.
+
+- `WS /api/v1/tunnel/register` (agent registration)
+  - Agent sends initial JSON frame: `{ "type": "register", "serverName": "...", "protocol": "ws|tcp|udp|mc-java", "localPort": 19135, "roomCode": "AB12CD", "enableTcp": true }`
+  - Relay responds: `{ "type": "registered", "tunnel": TunnelInfo }`
+  - `TunnelInfo`: `{ tunnelId, serverName, protocol, localPort, roomCode, publicWsUrl, publicHttpUrl, publicTcpAddr, publicTcpPort, connectedClients, bytesIn, bytesOut, createdAt }`
+  - Relay forwards: `http_req`/`http_res`, `ws_open`/`ws_data`/`ws_close`, `tcp_open`/`tcp_data` (base64)/`tcp_close`, `ping`/`pong`.
+- `GET /api/v1/tunnels` -> `200`: `{ "tunnels": TunnelInfo[] }`
+- `GET /t/{tunnelId}/info` -> proxied HTTP response from agent's `http://127.0.0.1:<localPort>/info`
+- `GET /t/{tunnelId}/health` -> proxied HTTP response from agent's `http://127.0.0.1:<localPort>/health`
+- `WS /t/{tunnelId}/ws?player=<name>` -> proxied WebSocket stream to agent's `ws://127.0.0.1:<localPort>/ws?player=<name>`
+
+---
+
 ## Auto-Sleep Rules
 
 The background monitor ticks every 3 seconds and keeps a 60-point metrics ring buffer per server:
@@ -330,6 +346,10 @@ The background monitor ticks every 3 seconds and keeps a 60-point metrics ring b
 | `DATA_DIR` | `./data` | Directory for `state.json`, server data, and `.tar.gz` backups |
 | `JWT_SECRET` | auto-generated (persisted in `DATA_DIR/jwt.secret`) | HS256 signing secret |
 | `RUNTIME_MODE` | `auto` | `auto` (uses Docker if socket ping succeeds, else mock), `docker`, or `mock` |
-| `PUBLIC_HOST` | `127.0.0.1` | Hostname/IP used in generated `connectAddress` values |
+| `PUBLIC_HOST` | `127.0.0.1` | Hostname/IP used in generated `connectAddress` and tunnel URLs |
+| `PUBLIC_SCHEME` | `http` | `http` or `https` used when constructing public tunnel URLs (`ws`/`wss`) |
+| `TUNNEL_PORT_MIN` | `0` | Optional min TCP port allocated for reverse tunnel TCP forwarding (`0` = ephemeral) |
+| `TUNNEL_PORT_MAX` | `0` | Optional max TCP port allocated for reverse tunnel TCP forwarding (`0` = ephemeral) |
 | `DOCKER_SOCK` | `/var/run/docker.sock` | Unix socket path for unversioned Docker Engine HTTP API calls |
 | `SEED_SAMPLE_SERVERS` | `false` | Optional sample servers seeded on an empty store when `true` |
+| `WEB_DIR` | `""` | Optional path to built Flutter Web bundle for single-origin SPA serving |

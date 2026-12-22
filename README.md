@@ -161,7 +161,10 @@ RUNTIME_MODE=mock SEED_SAMPLE_SERVERS=true WEB_DIR=../mobile/build/web go run ./
 | `DATA_DIR` | `./data` | `state.json`、サーバーデータ、`.tar.gz` バックアップ、`jwt.secret` の保存先 |
 | `JWT_SECRET` | 自動生成（`DATA_DIR/jwt.secret` に保存） | HS256 JWT 署名シークレット |
 | `RUNTIME_MODE` | `auto` | `auto`（Docker 疎通可なら `docker`、不可なら `mock`）/ `docker` / `mock` |
-| `PUBLIC_HOST` | `127.0.0.1` | レスポンスの `connectAddress` に埋め込むホスト名または IP |
+| `PUBLIC_HOST` | `127.0.0.1` | レスポンスの `connectAddress` およびリレートンネル URL に埋め込むホスト名または IP |
+| `PUBLIC_SCHEME` | `http` | 外部公開トンネル URL のスキーム（`http` または `https` / `ws`・`wss` 自動変換） |
+| `TUNNEL_PORT_MIN` | `0` | リレートンネル TCP 転送用ポート範囲の下限（`0` は自動割当） |
+| `TUNNEL_PORT_MAX` | `0` | リレートンネル TCP 転送用ポート範囲の上限（`0` は自動割当） |
 | `DOCKER_SOCK` | `/var/run/docker.sock` | Docker Engine Unix ソケットパス |
 | `SEED_SAMPLE_SERVERS` | `false` | `true` のとき空のストアにサンプルサーバーを初期投入 |
 | `WEB_DIR` | `""`（無効） | ビルド済み Flutter Web などの静的ファイル配信ディレクトリ（SPA フォールバック対応・`/api/*` は JSON 404） |
@@ -196,22 +199,28 @@ flutter run
 
 ---
 
-## 端末内 LAN ルームサーバー（iOS / Android）
+## 端末単体サーバー（Android / iOS）と外部接続
 
-**LANルーム** タブでは、Docker や外部 PC を使わずスマートフォン端末内で軽量な WebSocket マルチプレイヤーロビーサーバーを起動できます。
+**端末サーバー** タブ（旧 LAN ルーム）では、PC や VPS なしでもスマートフォン単体で以下のサーバーを起動できます。
 
-1. ルーム名・ホスト名・ポート（例: `19135`）を入力して **起動** をタップします。
-2. 6 文字のルームコードと同一 Wi-Fi 向け接続 URL（`ws://<端末のIPv4>:<ポート>/ws`）が発行されます。
-3. **QRコード共有** ボタンで他端末へ URL とルームコードを共有できます（`GET /info`・`GET /health` も提供）。
-4. **テストプレイヤー参加** ボタンで実ループバック WebSocket 接続（`ws://127.0.0.1:<ポート>/ws?player=...`）を張り、参加・レディ切替・チャット・ゲーム開始ブロードキャスト・リセットを単体端末上で検証できます。
+- **LANルーム (WS)**: 軽量 WebSocket マルチプレイヤーロビー（6 桁ルームコード・チャット・レディ管理・QR 共有・ループバックテストプレイヤー参加）
+- **Minecraft Java (TCP SLP)**: 実 TCP ソケットでサーバーリスト疎通（1.21.4 / プロトコル 769）と Ping/Pong に応答
+- **Minecraft 統合版 (UDP RakNet)**: 実 UDP ソケット（19132 など）で RakNet Unconnected Pong（`MCPE;...`）に応答
+- **Android バックグラウンド維持**: `GameServerForegroundService`（`dataSync`）＋ `PARTIAL_WAKE_LOCK` ＋ `WIFI_MODE_FULL_LOW_LATENCY` により、アプリ切替・画面 OFF 時もサーバーを維持。アプリ上からバッテリー最適化除外設定へワンタップで遷移可能
+
+### 外部接続（インターネット公開）
+
+1. **リレートンネル（推奨・4G/5G・CGNAT 対応）**: Go バックエンド（`GET /api/v1/tunnel/register`）へアウトバウンド WebSocket トンネルを張り、ポート開放不要で外部プレイヤー向け URL（`/t/{id}/ws`, `/t/{id}/info`）および TCP アドレスを自動発行します（`PUBLIC_HOST` / `PUBLIC_SCHEME` / `TUNNEL_PORT_MIN` / `TUNNEL_PORT_MAX` でカスタマイズ可能）。
+2. **UPnP 自動開放（自宅 Wi-Fi ルーター）**: 純 Dart SSDP + SOAP でルーターを探索し、外部ポートの自動マッピングとグローバル IP 表示を行います（モバイル回線・CGNAT 環境ではリレートンネルを案内）。
+3. **Termux フル版ガイド**: Android 単体で本格的な PaperMC / PocketMine-MP を動かすための Termux セットアップコマンドをアプリ内からワンタップコピーできます。
 
 ---
 
 ## API 仕様書
 
-すべての REST / WebSocket エンドポイント、camelCase JSON スキーマ、自動スリープルールは [docs/api-contract.md](docs/api-contract.md) にまとめています。
+すべての REST / WebSocket エンドポイント、camelCase JSON スキーマ、自動スリープルール、リレートンネルプロトコルは [docs/api-contract.md](docs/api-contract.md) にまとめています。
 
-- 公開エンドポイント: `GET /api/v1/health`, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/templates`, `GET /api/v1/rooms/{serverId}`, `WS /api/v1/rooms/{serverId}/ws?player=<name>`
+- 公開エンドポイント: `GET /api/v1/health`, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/templates`, `GET /api/v1/rooms/{serverId}`, `WS /api/v1/rooms/{serverId}/ws?player=<name>`, `GET /api/v1/tunnels`, `WS /api/v1/tunnel/register`, `GET /t/{tunnelId}/info`, `GET /t/{tunnelId}/health`, `WS /t/{tunnelId}/ws`
 - 要認証エンドポイント: `Authorization: Bearer <jwt>`（`WS /api/v1/servers/{id}/console?token=<jwt>` はクエリパラメータも受付）
 
 ---

@@ -12,6 +12,7 @@ import (
 	"github.com/koan0717/ios-game-server-app/backend/internal/monitor"
 	"github.com/koan0717/ios-game-server-app/backend/internal/runtime"
 	"github.com/koan0717/ios-game-server-app/backend/internal/store"
+	"github.com/koan0717/ios-game-server-app/backend/internal/tunnel"
 )
 
 // Server wires all HTTP and WebSocket routes for GameForge.
@@ -21,6 +22,7 @@ type Server struct {
 	auth    *auth.Service
 	mgr     *runtime.Manager
 	monitor *monitor.Monitor
+	relay   *tunnel.Relay
 	mux     *http.ServeMux
 	handler http.Handler
 }
@@ -33,6 +35,7 @@ func NewServer(cfg *config.Config, st *store.Store, authSvc *auth.Service, mgr *
 		auth:    authSvc,
 		mgr:     mgr,
 		monitor: mon,
+		relay:   tunnel.NewRelay(cfg.PublicHost, cfg.Port, cfg.PublicScheme, cfg.TunnelPortMin, cfg.TunnelPortMax),
 		mux:     http.NewServeMux(),
 	}
 
@@ -58,6 +61,13 @@ func NewServer(cfg *config.Config, st *store.Store, authSvc *auth.Service, mgr *
 	s.registerRoutes()
 	s.handler = corsMiddleware(s.mux)
 	return s
+}
+
+// Close releases active reverse tunnel listeners and bridged connections.
+func (s *Server) Close() {
+	if s.relay != nil {
+		s.relay.CloseAll()
+	}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +113,13 @@ func (s *Server) registerRoutes() {
 	// LAN Multiplayer Rooms (accessible to authenticated users and guest participants)
 	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}", s.handleGetRoom)
 	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}/ws", s.handleRoomWS)
+
+	// Reverse Tunnel Relay (expose Android/LAN servers over internet without port forwarding)
+	s.mux.HandleFunc("GET /api/v1/tunnel/register", s.handleTunnelRegister)
+	s.mux.HandleFunc("GET /api/v1/tunnels", s.handleListTunnels)
+	s.mux.HandleFunc("GET /t/{tunnelId}/ws", s.handleTunnelPublicWS)
+	s.mux.HandleFunc("GET /t/{tunnelId}/info", s.handleTunnelPublicInfo)
+	s.mux.HandleFunc("GET /t/{tunnelId}/health", s.handleTunnelPublicHealth)
 
 	// Optional static web UI serving (e.g. built Flutter Web bundle for single-origin hosting)
 	if s.cfg.WebDir != "" {

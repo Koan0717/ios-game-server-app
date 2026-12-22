@@ -19,6 +19,9 @@ type Config struct {
 	JWTSecret         string
 	RuntimeMode       string // "auto" | "docker" | "mock"
 	PublicHost        string
+	PublicScheme      string // "http" | "https"
+	TunnelPortMin     int
+	TunnelPortMax     int
 	DockerSock        string
 	SeedSampleServers bool
 	WebDir            string
@@ -37,6 +40,12 @@ func Load() (*Config, error) {
 	}
 
 	publicHost := envOrDefault("PUBLIC_HOST", "127.0.0.1")
+	publicScheme := strings.ToLower(envOrDefault("PUBLIC_SCHEME", "http"))
+	if publicScheme != "http" && publicScheme != "https" {
+		publicScheme = "http"
+	}
+	tunnelPortMin, _ := strconv.Atoi(envOrDefault("TUNNEL_PORT_MIN", "0"))
+	tunnelPortMax, _ := strconv.Atoi(envOrDefault("TUNNEL_PORT_MAX", "0"))
 	dockerSock := envOrDefault("DOCKER_SOCK", "/var/run/docker.sock")
 	seedSamples, _ := strconv.ParseBool(envOrDefault("SEED_SAMPLE_SERVERS", "false"))
 	webDir := strings.TrimSpace(os.Getenv("WEB_DIR"))
@@ -66,6 +75,9 @@ func Load() (*Config, error) {
 		JWTSecret:         jwtSecret,
 		RuntimeMode:       runtimeMode,
 		PublicHost:        publicHost,
+		PublicScheme:      publicScheme,
+		TunnelPortMin:     tunnelPortMin,
+		TunnelPortMax:     tunnelPortMax,
 		DockerSock:        dockerSock,
 		SeedSampleServers: seedSamples,
 		WebDir:            webDir,

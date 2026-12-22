@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,7 +32,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   @override
   void initState() {
     super.initState();
-    _baseUrlController.text = ref.read(activeBaseUrlProvider);
+    final stored = ref.read(activeBaseUrlProvider);
+    if (kIsWeb &&
+        stored == 'http://127.0.0.1:8080' &&
+        (Uri.base.scheme == 'http' || Uri.base.scheme == 'https')) {
+      _baseUrlController.text = Uri.base.origin;
+    } else {
+      _baseUrlController.text = stored;
+    }
   }
 
   @override
@@ -43,13 +51,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     super.dispose();
   }
 
-  Future<void> _enterDemoMode() async {
+  Future<void> _enterDemoMode({int initialTab = 0}) async {
     if (_isStartingDemo || _isSubmitting) return;
     setState(() {
       _isStartingDemo = true;
       _errorMessage = null;
     });
     try {
+      ref.read(selectedHomeTabProvider.notifier).select(initialTab);
       await ref.read(appModeProvider.notifier).setMode(AppMode.demo);
       await ref.read(authProvider.notifier).login(
             DemoGameServerRepository.demoEmail,
@@ -318,7 +327,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           ),
           const SizedBox(height: 10),
           FilledButton.icon(
-            onPressed: busy ? null : _enterDemoMode,
+            onPressed: busy ? null : () => _enterDemoMode(initialTab: 0),
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
             ),
@@ -333,6 +342,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   )
                 : const Icon(Icons.play_circle_filled_rounded),
             label: const Text('デモモードで今すぐ試す（サーバー不要）'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: busy ? null : () => _enterDemoMode(initialTab: 1),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+              side: BorderSide(
+                color: AppColors.primary.withValues(alpha: 0.45),
+              ),
+            ),
+            icon: const Icon(Icons.phone_android_rounded, size: 18),
+            label: const Text('端末単体サーバーを開く（PC不要）'),
           ),
         ],
       ),

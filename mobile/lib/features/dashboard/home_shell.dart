@@ -1,43 +1,36 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/providers/app_providers.dart';
 import '../hosts/hosts_screen.dart';
 import '../lan_room/lan_room_screen.dart';
 import '../settings/settings_screen.dart';
 import 'dashboard_screen.dart';
 
 /// Main authenticated shell with 4-destination bottom [NavigationBar].
-class HomeShell extends StatefulWidget {
+class HomeShell extends ConsumerWidget {
   const HomeShell({super.key});
 
   @override
-  State<HomeShell> createState() => _HomeShellState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selectedIndex = ref.watch(selectedHomeTabProvider);
+    void selectTab(int index) {
+      ref.read(selectedHomeTabProvider.notifier).select(index);
+    }
 
-class _HomeShellState extends State<HomeShell> {
-  int _selectedIndex = 0;
-
-  void _selectTab(int index) {
-    if (_selectedIndex == index) return;
-    setState(() {
-      _selectedIndex = index;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(
-        index: _selectedIndex,
+        index: selectedIndex,
         children: [
-          DashboardScreen(onOpenHostsTab: () => _selectTab(2)),
+          DashboardScreen(onOpenHostsTab: () => selectTab(2)),
           const LanRoomScreen(),
           const HostsScreen(),
           const SettingsScreen(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: _selectTab,
+        selectedIndex: selectedIndex,
+        onDestinationSelected: selectTab,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.dns_outlined),
@@ -47,7 +40,7 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: Icon(Icons.wifi_tethering_outlined),
             selectedIcon: Icon(Icons.wifi_tethering_rounded),
-            label: 'LANルーム',
+            label: '端末サーバー',
           ),
           NavigationDestination(
             icon: Icon(Icons.hub_outlined),

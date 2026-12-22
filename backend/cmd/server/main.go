@@ -81,6 +81,7 @@ func main() {
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		log.Printf("graceful shutdown error: %v", err)
 	}
+	apiServer.Close()
 	mon.Stop()
 	log.Println("GameForge backend stopped.")
 }

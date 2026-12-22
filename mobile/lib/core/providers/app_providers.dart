@@ -3,11 +3,15 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/models.dart';
+import '../services/android_background_bridge.dart';
 import '../services/api_client.dart';
 import '../services/demo_backend_service.dart';
+import '../services/external_tunnel_client.dart';
 import '../services/game_server_repository.dart';
 import '../services/local_lan_server.dart';
+import '../services/standalone_game_server.dart';
 import '../services/storage_service.dart';
+import '../services/upnp_port_mapper.dart';
 
 /// SharedPreferences-backed persistence provider.
 /// Overridden in `main.dart` with an initialized [StorageService].
@@ -598,11 +602,22 @@ class LocalLanServerNotifier extends Notifier<LanRoomState> {
       port: port,
     );
     state = next;
+    if (next.isRunning) {
+      unawaited(
+        AndroidBackgroundBridge.startForegroundService(
+          title: 'GameForge LANルーム稼働中',
+          text: '${next.serverName} (${next.hostAddress} / コード: ${next.roomCode})',
+        ),
+      );
+    }
     return next;
   }
 
   Future<void> stopRoom() async {
     await _server?.stop();
+    if (!ref.read(standaloneGameServerProvider).isRunning) {
+      unawaited(AndroidBackgroundBridge.stopForegroundService());
+    }
   }
 
   Future<void> sendChat(String sender, String text) async {
@@ -627,5 +642,191 @@ class LocalLanServerNotifier extends Notifier<LanRoomState> {
       throw StateError('LANルームサーバーが初期化されていません。');
     }
     return server.connectLoopbackTestPlayer(name);
+  }
+}
+
+/// Active bottom navigation tab index inside [HomeShell].
+final selectedHomeTabProvider = NotifierProvider<SelectedHomeTabNotifier, int>(
+  SelectedHomeTabNotifier.new,
+);
+
+class SelectedHomeTabNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void select(int index) {
+    state = index;
+  }
+}
+
+/// Android/device runtime capabilities for standalone on-device hosting.
+final androidCapabilitiesProvider = FutureProvider<DeviceServerCapabilities>((
+  ref,
+) {
+  return AndroidBackgroundBridge.getCapabilities();
+});
+
+/// On-device standalone Minecraft Java (TCP SLP) / Bedrock (UDP RakNet) server.
+final standaloneGameServerProvider =
+    NotifierProvider<StandaloneGameServerNotifier, StandaloneServerState>(
+      StandaloneGameServerNotifier.new,
+    );
+
+class StandaloneGameServerNotifier extends Notifier<StandaloneServerState> {
+  StandaloneGameServer? _server;
+  StreamSubscription<StandaloneServerState>? _sub;
+
+  @override
+  StandaloneServerState build() {
+    final server = StandaloneGameServer();
+    _server = server;
+    _sub = server.stateStream.listen((next) {
+      state = next;
+    });
+    ref.onDispose(() {
+      _sub?.cancel();
+      _sub = null;
+      _server?.dispose();
+      _server = null;
+    });
+    return server.currentState;
+  }
+
+  Future<StandaloneServerState> startServer({
+    required StandaloneEngineType engineType,
+    required String serverName,
+    required String motd,
+    required int port,
+    int maxPlayers = 10,
+  }) async {
+    final server = _server ?? StandaloneGameServer();
+    _server = server;
+    final next = await server.start(
+      engineType: engineType,
+      serverName: serverName,
+      motd: motd,
+      port: port,
+      maxPlayers: maxPlayers,
+    );
+    state = next;
+    if (next.isRunning) {
+      final proto = next.protocol.toUpperCase();
+      unawaited(
+        AndroidBackgroundBridge.startForegroundService(
+          title: 'GameForge 端末サーバー稼働中',
+          text: '${next.serverName} (${next.connectAddress} / $proto)',
+        ),
+      );
+    }
+    return next;
+  }
+
+  Future<void> stopServer() async {
+    await _server?.stop();
+    if (!ref.read(localLanServerProvider).isRunning) {
+      unawaited(AndroidBackgroundBridge.stopForegroundService());
+    }
+  }
+}
+
+/// Outbound WebSocket reverse tunnel exposing local device servers over internet.
+final externalTunnelProvider =
+    NotifierProvider<ExternalTunnelNotifier, ExternalTunnelState>(
+      ExternalTunnelNotifier.new,
+    );
+
+class ExternalTunnelNotifier extends Notifier<ExternalTunnelState> {
+  ExternalTunnelClient? _client;
+  StreamSubscription<ExternalTunnelState>? _sub;
+
+  @override
+  ExternalTunnelState build() {
+    final client = ExternalTunnelClient();
+    _client = client;
+    _sub = client.stateStream.listen((next) {
+      state = next;
+    });
+    ref.onDispose(() {
+      _sub?.cancel();
+      _sub = null;
+      _client?.dispose();
+      _client = null;
+    });
+    return client.currentState;
+  }
+
+  Future<ExternalTunnelState> connect({
+    required String relayBaseUrl,
+    required String serverName,
+    required String protocol,
+    required int localPort,
+    String roomCode = '',
+    bool enableTcp = false,
+  }) async {
+    final client = _client ?? ExternalTunnelClient();
+    _client = client;
+    final next = await client.connect(
+      relayBaseUrl: relayBaseUrl,
+      serverName: serverName,
+      protocol: protocol,
+      localPort: localPort,
+      roomCode: roomCode,
+      enableTcp: enableTcp,
+    );
+    state = next;
+    return next;
+  }
+
+  Future<void> disconnect() async {
+    await _client?.disconnect();
+  }
+}
+
+/// UPnP IGD router auto port-forwarding controller for home Wi-Fi networks.
+final upnpPortMapperProvider =
+    NotifierProvider<UpnpPortMapperNotifier, UpnpMappingState>(
+      UpnpPortMapperNotifier.new,
+    );
+
+class UpnpPortMapperNotifier extends Notifier<UpnpMappingState> {
+  UpnpPortMapper? _mapper;
+  StreamSubscription<UpnpMappingState>? _sub;
+
+  @override
+  UpnpMappingState build() {
+    final mapper = UpnpPortMapper();
+    _mapper = mapper;
+    _sub = mapper.stateStream.listen((next) {
+      state = next;
+    });
+    ref.onDispose(() {
+      _sub?.cancel();
+      _sub = null;
+      _mapper?.dispose();
+      _mapper = null;
+    });
+    return mapper.currentState;
+  }
+
+  Future<UpnpMappingState> mapPort({
+    required int internalPort,
+    int? externalPort,
+    String protocol = 'TCP',
+    String description = 'GameForge',
+  }) async {
+    final mapper = _mapper ?? UpnpPortMapper();
+    _mapper = mapper;
+    final next = await mapper.mapPort(
+      internalPort: internalPort,
+      externalPort: externalPort,
+      protocol: protocol,
+      description: description,
+    );
+    state = next;
+    return next;
+  }
+
+  Future<void> unmapPort() async {
+    await _mapper?.unmapPort();
   }
 }

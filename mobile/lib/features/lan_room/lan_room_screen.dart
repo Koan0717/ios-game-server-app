@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/services/android_background_bridge.dart';
 import '../../core/services/local_lan_server.dart';
+import '../../core/services/standalone_game_server.dart';
 import '../../core/theme/app_theme.dart';
 import '../server_detail/widgets/qr_share_dialog.dart';
+import 'widgets/external_access_panel.dart';
 
 /// On-device local LAN game room server manager (real HTTP+WS server on IO platforms).
 class LanRoomScreen extends ConsumerStatefulWidget {
@@ -30,6 +33,18 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
   final TextEditingController _chatController = TextEditingController();
   final ScrollController _chatScrollController = ScrollController();
 
+  final TextEditingController _mcMotdController = TextEditingController(
+    text: 'GameForge Android Server',
+  );
+  final TextEditingController _mcPortController = TextEditingController(
+    text: '25565',
+  );
+  final TextEditingController _mcMaxPlayersController = TextEditingController(
+    text: '10',
+  );
+
+  StandaloneEngineType _selectedEngine = StandaloneEngineType.lanRoom;
+
   final List<LanLoopbackPlayer> _loopbackPlayers = [];
   int _testBotCounter = 1;
   bool _busy = false;
@@ -43,6 +58,9 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
     _portController.dispose();
     _chatController.dispose();
     _chatScrollController.dispose();
+    _mcMotdController.dispose();
+    _mcPortController.dispose();
+    _mcMaxPlayersController.dispose();
     super.dispose();
   }
 
@@ -144,6 +162,64 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
     }
   }
 
+  void _selectEngine(StandaloneEngineType next) {
+    if (_selectedEngine == next) return;
+    setState(() {
+      _selectedEngine = next;
+      if (next == StandaloneEngineType.minecraftJava &&
+          _mcPortController.text.trim() == '19132') {
+        _mcPortController.text = '25565';
+      } else if (next == StandaloneEngineType.minecraftBedrock &&
+          _mcPortController.text.trim() == '25565') {
+        _mcPortController.text = '19132';
+      }
+    });
+  }
+
+  Future<void> _startStandaloneMc() async {
+    final motd = _mcMotdController.text.trim().isEmpty
+        ? 'GameForge Android Server'
+        : _mcMotdController.text.trim();
+    final port = int.tryParse(_mcPortController.text.trim());
+    if (port == null || port < 0 || port > 65535 || (port > 0 && port < 1024)) {
+      _showSnack('ポート番号は 0 または 1024〜65535 で指定してください', isError: true);
+      return;
+    }
+    final maxPlayers = int.tryParse(_mcMaxPlayersController.text.trim()) ?? 10;
+
+    setState(() => _busy = true);
+    try {
+      final res = await ref
+          .read(standaloneGameServerProvider.notifier)
+          .startServer(
+            engineType: _selectedEngine,
+            serverName: _selectedEngine == StandaloneEngineType.minecraftJava
+                ? 'Minecraft Java (端末)'
+                : 'Minecraft 統合版 (端末)',
+            motd: motd,
+            port: port,
+            maxPlayers: maxPlayers.clamp(1, 200),
+          );
+      if (mounted && res.isRunning) {
+        _showSnack('端末サーバーを起動しました (${res.connectAddress})');
+      }
+    } catch (e) {
+      _showSnack('端末サーバー起動失敗: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _stopStandaloneMc() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(standaloneGameServerProvider.notifier).stopServer();
+      _showSnack('端末サーバーを停止しました');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   String _roomStateLabel(LanRoomState room) {
     if (!room.isSupported) return '非対応';
     if (!room.isRunning) return room.state == 'error' ? 'エラー' : '停止中';
@@ -163,8 +239,24 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
   @override
   Widget build(BuildContext context) {
     final roomState = ref.watch(localLanServerProvider);
-    final badgeColor = _roomStateColor(roomState);
-    final badgeLabel = _roomStateLabel(roomState);
+    final mcState = ref.watch(standaloneGameServerProvider);
+    final capsAsync = ref.watch(androidCapabilitiesProvider);
+    final isLanEngine = _selectedEngine == StandaloneEngineType.lanRoom;
+
+    final badgeColor = isLanEngine
+        ? _roomStateColor(roomState)
+        : (mcState.isSupported
+            ? (mcState.isRunning
+                ? AppColors.running
+                : (mcState.error != null ? AppColors.error : AppColors.stopped))
+            : AppColors.textMuted);
+    final badgeLabel = isLanEngine
+        ? _roomStateLabel(roomState)
+        : (mcState.isSupported
+            ? (mcState.isRunning
+                ? '稼働中'
+                : (mcState.error != null ? 'エラー' : '停止中'))
+            : '非対応');
 
     if (roomState.messages.length != _lastMessageCount) {
       _lastMessageCount = roomState.messages.length;
@@ -177,6 +269,14 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
         );
       });
     }
+
+    final activeTunnelRunning = isLanEngine ? roomState.isRunning : mcState.isRunning;
+    final activeTunnelName = isLanEngine ? roomState.serverName : mcState.serverName;
+    final activeTunnelPort = isLanEngine ? roomState.port : mcState.port;
+    final activeTunnelProto = isLanEngine ? 'ws' : mcState.protocol;
+    final activeTunnelRoomCode = isLanEngine ? roomState.roomCode : '';
+    final activeTunnelEnableTcp =
+        !isLanEngine && _selectedEngine == StandaloneEngineType.minecraftJava;
 
     return Scaffold(
       appBar: AppBar(
@@ -222,12 +322,81 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
+          // Android standalone foreground hosting status card
+          capsAsync.maybeWhen(
+            data: (caps) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _AndroidHostingStatusCard(
+                caps: caps,
+                serverActive: roomState.isRunning || mcState.isRunning,
+              ),
+            ),
+            orElse: () => const SizedBox.shrink(),
+          ),
+
+          // Engine selector chips
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  label: const Text('LANルーム (WS)'),
+                  selected: _selectedEngine == StandaloneEngineType.lanRoom,
+                  onSelected: (_) => _selectEngine(StandaloneEngineType.lanRoom),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ChoiceChip(
+                  label: const Text('Minecraft Java (TCP)'),
+                  selected:
+                      _selectedEngine == StandaloneEngineType.minecraftJava,
+                  onSelected: (_) =>
+                      _selectEngine(StandaloneEngineType.minecraftJava),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ChoiceChip(
+                  label: const Text('Minecraft 統合版 (UDP)'),
+                  selected:
+                      _selectedEngine == StandaloneEngineType.minecraftBedrock,
+                  onSelected: (_) =>
+                      _selectEngine(StandaloneEngineType.minecraftBedrock),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
+
           // Web unsupported notice card
           if (!roomState.isSupported) ...[
             _WebUnsupportedCard(),
             const SizedBox(height: 14),
           ],
 
+          // Standalone Minecraft engine panel (when selected)
+          if (!isLanEngine) ...[
+            _StandaloneMcPanel(
+              engineType: _selectedEngine,
+              state: mcState,
+              motdController: _mcMotdController,
+              portController: _mcPortController,
+              maxPlayersController: _mcMaxPlayersController,
+              busy: _busy,
+              onStart: _startStandaloneMc,
+              onStop: _stopStandaloneMc,
+            ),
+            const SizedBox(height: 14),
+            ExternalAccessPanel(
+              serverRunning: activeTunnelRunning,
+              serverName: activeTunnelName,
+              localPort: activeTunnelPort,
+              protocol: activeTunnelProto,
+              roomCode: activeTunnelRoomCode,
+              enableTcp: activeTunnelEnableTcp,
+            ),
+          ],
+
+          if (isLanEngine) ...[
           // Socket error banner (IO platforms)
           if (roomState.isSupported &&
               roomState.error != null &&
@@ -744,8 +913,408 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
               ),
             ),
           ],
+          const SizedBox(height: 14),
+          ExternalAccessPanel(
+            serverRunning: activeTunnelRunning,
+            serverName: activeTunnelName,
+            localPort: activeTunnelPort,
+            protocol: activeTunnelProto,
+            roomCode: activeTunnelRoomCode,
+            enableTcp: activeTunnelEnableTcp,
+          ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _AndroidHostingStatusCard extends StatelessWidget {
+  const _AndroidHostingStatusCard({
+    required this.caps,
+    required this.serverActive,
+  });
+
+  final DeviceServerCapabilities caps;
+  final bool serverActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAndroid = caps.isAndroid;
+    final accentColor = isAndroid
+        ? (serverActive ? AppColors.running : AppColors.primary)
+        : AppColors.textSecondary;
+
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        border: Border.all(
+          color: serverActive && isAndroid
+              ? AppColors.running.withValues(alpha: 0.45)
+              : AppColors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isAndroid
+                    ? Icons.phone_android_rounded
+                    : Icons.smartphone_rounded,
+                size: 18,
+                color: accentColor,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isAndroid
+                      ? 'Android 単体ホスティング対応'
+                      : '端末単体ホスティング',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (isAndroid)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    serverActive ? 'バックグラウンド保護ON' : '待機中',
+                    style: TextStyle(
+                      color: accentColor,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isAndroid
+                ? 'ForegroundService + WakeLock + WiFiLock でアプリ切替・画面OFF時もサーバーを維持します。(${caps.model} / ${caps.abi}${caps.totalMemoryMb > 0 ? ' / ${caps.memorySummary}' : ''})'
+                : 'iOS / デスクトップでも同一Wi-Fiやリレートンネル経由で起動できます（iOSはフォアグラウンド中のみ稼働）。',
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: AppColors.textSecondary,
+              height: 1.35,
+            ),
+          ),
+          if (isAndroid && !caps.isIgnoringBatteryOptimizations) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  AndroidBackgroundBridge.openBatteryOptimizationSettings(),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: AppColors.starting,
+                side: BorderSide(
+                  color: AppColors.starting.withValues(alpha: 0.5),
+                ),
+              ),
+              icon: const Icon(Icons.battery_saver_rounded, size: 15),
+              label: const Text(
+                'バッテリー最適化を除外（推奨）',
+                style: TextStyle(fontSize: 11.5),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StandaloneMcPanel extends StatelessWidget {
+  const _StandaloneMcPanel({
+    required this.engineType,
+    required this.state,
+    required this.motdController,
+    required this.portController,
+    required this.maxPlayersController,
+    required this.busy,
+    required this.onStart,
+    required this.onStop,
+  });
+
+  final StandaloneEngineType engineType;
+  final StandaloneServerState state;
+  final TextEditingController motdController;
+  final TextEditingController portController;
+  final TextEditingController maxPlayersController;
+  final bool busy;
+  final VoidCallback onStart;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final isJava = engineType == StandaloneEngineType.minecraftJava;
+    final title = isJava
+        ? 'Minecraft Java (TCP SLP)'
+        : 'Minecraft 統合版 (UDP RakNet)';
+    final desc = isJava
+        ? '端末上で TCP ポートを開放し、Minecraft Java クライアントのサーバーリスト疎通・Ping に応答します。外部公開は下の「リレートンネル」または「UPnP」を利用してください。'
+        : '端末上で UDP 19132 等を開放し、iOS/Android/Switch 統合版の RakNet サーバー検出（Unconnected Pong）に応答します。';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+            border: Border.all(
+              color: state.isRunning
+                  ? AppColors.running.withValues(alpha: 0.55)
+                  : AppColors.border,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    isJava ? Icons.dns_rounded : Icons.sports_esports_rounded,
+                    color: AppColors.primary,
+                    size: 19,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                desc,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: motdController,
+                enabled: !state.isRunning && state.isSupported,
+                decoration: const InputDecoration(
+                  labelText: 'サーバー表示名 (MOTD)',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: portController,
+                      enabled: !state.isRunning && state.isSupported,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: isJava ? 'TCP ポート' : 'UDP ポート',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: maxPlayersController,
+                      enabled: !state.isRunning && state.isSupported,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: '最大プレイヤー数',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (state.error != null && state.error!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  state.error!,
+                  style: const TextStyle(
+                    color: AppColors.error,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: state.isRunning
+                    ? OutlinedButton.icon(
+                        onPressed: busy ? null : onStop,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.error,
+                          side: const BorderSide(color: AppColors.error),
+                        ),
+                        icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                        label: const Text('端末サーバーを停止'),
+                      )
+                    : FilledButton.icon(
+                        onPressed: (!state.isSupported || busy) ? null : onStart,
+                        icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                        label: Text(
+                          isJava ? 'Java サーバーを起動' : '統合版サーバーを起動',
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+        if (state.isRunning) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+              border: Border.all(
+                color: AppColors.running.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ローカル接続アドレス (${state.protocol.toUpperCase()})',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SelectableText(
+                  state.connectAddress,
+                  style: AppTheme.consoleStyleWithColor(
+                    AppColors.running,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      'Ping 応答: ${state.pingCount} 回',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      '接続中: ${state.activeConnections} 件',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: state.connectAddress),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('接続アドレスをコピーしました'),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('コピー'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => showQrShareDialog(
+                          context,
+                          title: state.serverName,
+                          connectAddress: state.connectAddress,
+                          protocol: state.protocol,
+                          subtitle: '同一 Wi-Fi から接続できます',
+                        ),
+                        icon: const Icon(Icons.qr_code_2_rounded, size: 16),
+                        label: const Text('QRコード共有'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (state.logs.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.bg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'パケットログ',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...state.logs.reversed.take(8).toList().reversed.map(
+                      (line) => Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Text(
+                          line,
+                          style: AppTheme.consoleStyleWithColor(
+                            AppColors.textPrimary,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
