@@ -74,6 +74,7 @@ class _CreateServerWizardScreenState
   final _startupCommandController = TextEditingController();
   final _mcLoaderVersionController = TextEditingController();
   final _mcModrinthController = TextEditingController();
+  final _customMcVersionController = TextEditingController(text: '1.21.4');
   final List<_EnvRow> _envRows = [];
   final List<_VolumeRow> _volumeRows = [];
 
@@ -87,6 +88,7 @@ class _CreateServerWizardScreenState
   MinecraftModLoader _mcLoader = MinecraftModLoader.paper;
   JavaRuntimeVersion _mcJavaVersion = JavaRuntimeVersion.java21;
   String _mcVersion = '1.21.4';
+  String _mcVersionGroup = 'popular';
   bool _useAikarFlags = true;
 
   // Step 3: dynamic config, whitelist & auto-sleep
@@ -111,6 +113,7 @@ class _CreateServerWizardScreenState
     _startupCommandController.dispose();
     _mcLoaderVersionController.dispose();
     _mcModrinthController.dispose();
+    _customMcVersionController.dispose();
     _whitelistController.dispose();
     _disposeEnvAndVolumes();
     _disposeFieldControllers();
@@ -153,6 +156,8 @@ class _CreateServerWizardScreenState
         );
         _mcLoader = MinecraftModLoader.fromEnv(template.defaultEnv['TYPE']);
         _mcVersion = template.defaultEnv['VERSION'] ?? '1.21.4';
+        _mcVersionGroup = 'popular';
+        _customMcVersionController.text = _mcVersion;
         _mcJavaVersion = JavaRuntimeVersion.fromMajor(
           template.defaultEnv['JAVA_VERSION'] ??
               recommendedJavaForMcVersion(_mcVersion).majorVersion,
@@ -845,22 +850,71 @@ class _CreateServerWizardScreenState
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: kMinecraftVersionPresets.map((v) {
-                return ChoiceChip(
-                  label: Text(v),
-                  selected: _mcVersion == v,
-                  onSelected: (_) {
-                    setState(() {
-                      _mcVersion = v;
-                      _mcJavaVersion = recommendedJavaForMcVersion(v);
-                    });
-                  },
-                  visualDensity: VisualDensity.compact,
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: kMinecraftVersionGroups.map((g) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(g.label, style: const TextStyle(fontSize: 11.5)),
+                      selected: _mcVersionGroup == g.id,
+                      onSelected: (_) => setState(() => _mcVersionGroup = g.id),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Builder(
+              builder: (_) {
+                final activeGroup = kMinecraftVersionGroups.firstWhere(
+                  (g) => g.id == _mcVersionGroup,
+                  orElse: () => kMinecraftVersionGroups.first,
                 );
-              }).toList(),
+                final versions =
+                    activeGroup.versions.contains(_mcVersion) ||
+                        _mcVersion.trim().isEmpty
+                    ? activeGroup.versions
+                    : [_mcVersion, ...activeGroup.versions];
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: versions.map((v) {
+                    final tag = minecraftVersionTag(v);
+                    return ChoiceChip(
+                      label: Text(tag == null ? v : '$v ($tag)'),
+                      selected: _mcVersion == v,
+                      onSelected: (_) {
+                        setState(() {
+                          _mcVersion = v;
+                          _customMcVersionController.text = v;
+                          _mcJavaVersion = recommendedJavaForMcVersion(v);
+                        });
+                      },
+                      visualDensity: VisualDensity.compact,
+                    );
+                  }).toList(),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _customMcVersionController,
+              decoration: const InputDecoration(
+                labelText: 'カスタム MC バージョン入力 (任意)',
+                hintText: '例: 1.21.5, 1.8.9, 1.7.10, LATEST',
+                isDense: true,
+              ),
+              onChanged: (value) {
+                final trimmed = value.trim();
+                if (trimmed.isEmpty) return;
+                setState(() {
+                  _mcVersion = trimmed;
+                  _mcJavaVersion = recommendedJavaForMcVersion(trimmed);
+                });
+              },
             ),
             const SizedBox(height: 12),
             const Text(

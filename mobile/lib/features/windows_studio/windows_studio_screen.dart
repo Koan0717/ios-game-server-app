@@ -28,7 +28,9 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
   final TextEditingController _loaderVerController = TextEditingController();
   final TextEditingController _modrinthController = TextEditingController();
   final TextEditingController _javaPathController = TextEditingController();
+  final TextEditingController _customVersionController = TextEditingController();
   final TextEditingController _cmdController = TextEditingController();
+  String _selectedVersionGroup = 'popular';
   bool _syncedControllers = false;
 
   static const List<int> _ramPresetsMb = [2048, 4096, 6144, 8192, 12288, 16384];
@@ -42,6 +44,7 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
     _loaderVerController.dispose();
     _modrinthController.dispose();
     _javaPathController.dispose();
+    _customVersionController.dispose();
     _cmdController.dispose();
     super.dispose();
   }
@@ -56,6 +59,7 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
     _loaderVerController.text = cfg.loaderVersion;
     _modrinthController.text = cfg.modrinthSlugs;
     _javaPathController.text = cfg.javaPath;
+    _customVersionController.text = cfg.mcVersion;
   }
 
   void _applyTextToConfig() {
@@ -496,23 +500,73 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
                   const SizedBox(height: 10),
                   const Text('Minecraft バージョン（Java 自動連動）', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: kMinecraftVersionPresets.map((v) {
-                      return ChoiceChip(
-                        label: Text(v),
-                        selected: cfg.mcVersion == v,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) =>
-                            ref.read(windowsStudioProvider.notifier).updateConfig(
-                                  cfg.copyWith(
-                                    mcVersion: v,
-                                    javaVersion: recommendedJavaForMcVersion(v),
-                                  ),
-                                ),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: kMinecraftVersionGroups.map((g) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(g.label, style: const TextStyle(fontSize: 11.5)),
+                            selected: _selectedVersionGroup == g.id,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(() => _selectedVersionGroup = g.id),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Builder(
+                    builder: (_) {
+                      final activeGroup = kMinecraftVersionGroups.firstWhere(
+                        (g) => g.id == _selectedVersionGroup,
+                        orElse: () => kMinecraftVersionGroups.first,
                       );
-                    }).toList(),
+                      final versions = activeGroup.versions.contains(cfg.mcVersion) || cfg.mcVersion.trim().isEmpty
+                          ? activeGroup.versions
+                          : [cfg.mcVersion, ...activeGroup.versions];
+                      return Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: versions.map((v) {
+                          final tag = minecraftVersionTag(v);
+                          return ChoiceChip(
+                            label: Text(tag == null ? v : '$v ($tag)'),
+                            selected: cfg.mcVersion == v,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) {
+                              _customVersionController.text = v;
+                              ref.read(windowsStudioProvider.notifier).updateConfig(
+                                    cfg.copyWith(
+                                      mcVersion: v,
+                                      javaVersion: recommendedJavaForMcVersion(v),
+                                    ),
+                                  );
+                            },
+                          );
+                        }).toList(),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _customVersionController,
+                    onChanged: (value) {
+                      final trimmed = value.trim();
+                      if (trimmed.isEmpty) return;
+                      ref.read(windowsStudioProvider.notifier).updateConfig(
+                            cfg.copyWith(
+                              mcVersion: trimmed,
+                              javaVersion: recommendedJavaForMcVersion(trimmed),
+                            ),
+                          );
+                    },
+                    decoration: const InputDecoration(
+                      labelText: 'カスタム MC バージョン入力 (任意)',
+                      hintText: '例: 1.21.5, 1.8.9, 1.7.10, LATEST',
+                      isDense: true,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   const Text('Java バージョン', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),

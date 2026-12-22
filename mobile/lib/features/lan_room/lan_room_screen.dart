@@ -49,6 +49,7 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
   MinecraftModLoader _mcLoader = MinecraftModLoader.vanilla;
   String _mcVersion = '1.21.4';
   JavaRuntimeVersion _mcJavaVersion = JavaRuntimeVersion.java21;
+  bool _showAllMcVersions = false;
 
   final List<LanLoopbackPlayer> _loopbackPlayers = [];
   int _testBotCounter = 1;
@@ -394,12 +395,15 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
               selectedLoader: _mcLoader,
               selectedMcVersion: _mcVersion,
               selectedJavaVersion: _mcJavaVersion,
+              showAllMcVersions: _showAllMcVersions,
               onSelectLoader: (l) => setState(() => _mcLoader = l),
               onSelectMcVersion: (v) => setState(() {
                 _mcVersion = v;
                 _mcJavaVersion = recommendedJavaForMcVersion(v);
               }),
               onSelectJavaVersion: (jv) => setState(() => _mcJavaVersion = jv),
+              onToggleShowAllMcVersions: () =>
+                  setState(() => _showAllMcVersions = !_showAllMcVersions),
               busy: _busy,
               onStart: _startStandaloneMc,
               onStop: _stopStandaloneMc,
@@ -962,9 +966,11 @@ class _StandaloneMcPanel extends StatelessWidget {
     required this.selectedLoader,
     required this.selectedMcVersion,
     required this.selectedJavaVersion,
+    required this.showAllMcVersions,
     required this.onSelectLoader,
     required this.onSelectMcVersion,
     required this.onSelectJavaVersion,
+    required this.onToggleShowAllMcVersions,
     required this.busy,
     required this.onStart,
     required this.onStop,
@@ -978,9 +984,11 @@ class _StandaloneMcPanel extends StatelessWidget {
   final MinecraftModLoader selectedLoader;
   final String selectedMcVersion;
   final JavaRuntimeVersion selectedJavaVersion;
+  final bool showAllMcVersions;
   final ValueChanged<MinecraftModLoader> onSelectLoader;
   final ValueChanged<String> onSelectMcVersion;
   final ValueChanged<JavaRuntimeVersion> onSelectJavaVersion;
+  final VoidCallback onToggleShowAllMcVersions;
   final bool busy;
   final VoidCallback onStart;
   final VoidCallback onStop;
@@ -1118,7 +1126,10 @@ class _StandaloneMcPanel extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 4,
                   children: [
-                    ...const ['1.21.4', '1.21.1', '1.20.1', '1.12.2'].map((v) {
+                    ...(showAllMcVersions
+                            ? kMinecraftVersionPresets
+                            : kMinecraftPopularVersions)
+                        .map((v) {
                       return ChoiceChip(
                         label: Text(v, style: const TextStyle(fontSize: 11.5)),
                         selected: selectedMcVersion == v,
@@ -1128,6 +1139,18 @@ class _StandaloneMcPanel extends StatelessWidget {
                         visualDensity: VisualDensity.compact,
                       );
                     }),
+                    ActionChip(
+                      label: Text(
+                        showAllMcVersions
+                            ? '折りたたむ'
+                            : 'すべて表示 (${kMinecraftVersionPresets.length})',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      onPressed: state.isRunning
+                          ? null
+                          : onToggleShowAllMcVersions,
+                      visualDensity: VisualDensity.compact,
+                    ),
                     ...JavaRuntimeVersion.values.map((jv) {
                       return ChoiceChip(
                         label: Text(

@@ -25,10 +25,19 @@ void _setViewport(WidgetTester tester, Size size) {
 
 void main() {
   test('minecraft_presets recommends matching Java versions and generates JVM/Termux/Windows scripts', () {
+    expect(kMinecraftVersionPresets.length, greaterThanOrEqualTo(25));
+    expect(recommendedJavaForMcVersion('1.21.5'), JavaRuntimeVersion.java21);
     expect(recommendedJavaForMcVersion('1.21.4'), JavaRuntimeVersion.java21);
+    expect(recommendedJavaForMcVersion('1.20.6'), JavaRuntimeVersion.java21);
+    expect(recommendedJavaForMcVersion('LATEST'), JavaRuntimeVersion.java21);
     expect(recommendedJavaForMcVersion('1.20.1'), JavaRuntimeVersion.java17);
+    expect(recommendedJavaForMcVersion('1.19.4'), JavaRuntimeVersion.java17);
+    expect(recommendedJavaForMcVersion('1.17.1'), JavaRuntimeVersion.java17);
     expect(recommendedJavaForMcVersion('1.16.5'), JavaRuntimeVersion.java11);
+    expect(recommendedJavaForMcVersion('1.15.2'), JavaRuntimeVersion.java8);
     expect(recommendedJavaForMcVersion('1.12.2'), JavaRuntimeVersion.java8);
+    expect(recommendedJavaForMcVersion('1.8.9'), JavaRuntimeVersion.java8);
+    expect(recommendedJavaForMcVersion('1.7.10'), JavaRuntimeVersion.java8);
 
     final jvm = buildJvmArgs(minMb: 2048, maxMb: 6144, useAikar: true);
     expect(jvm, contains('-Xms2048M'));
@@ -157,11 +166,11 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.text('1.20.1'),
+      find.text('1.20.1 (MOD定番)'),
       150,
       scrollable: scrollable.first,
     );
-    await tester.tap(find.text('1.20.1'));
+    await tester.tap(find.text('1.20.1 (MOD定番)'));
     await tester.pumpAndSettle();
 
     // 1.20.1 should auto-recommend Java 17
@@ -209,6 +218,22 @@ void main() {
         scrollable: scrollable.first,
       );
       expect(find.text('8 GB'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('1.12〜1.7'),
+        200,
+        scrollable: scrollable.first,
+      );
+      await tester.ensureVisible(find.text('1.12〜1.7'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1.12〜1.7'));
+      await tester.pumpAndSettle();
+      expect(find.text('1.7.10 (クラシックMOD)'), findsOneWidget);
+      await tester.ensureVisible(find.text('1.7.10 (クラシックMOD)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1.7.10 (クラシックMOD)'));
+      await tester.pumpAndSettle();
+      expect(find.text('カスタム MC バージョン入力 (任意)'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.text('構成ファイル生成 (start.bat / user_jvm_args.txt)'),

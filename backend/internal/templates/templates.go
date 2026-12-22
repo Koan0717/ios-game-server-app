@@ -22,7 +22,7 @@ func All() []models.GameTemplate {
 			SupportsWhitelist:   true,
 			ConfigFields: []models.ConfigFieldSpec{
 				{Key: "TYPE", Label: "Server Type", Type: "select", DefaultValue: "PAPER", Options: []string{"PAPER", "VANILLA", "FORGE", "NEOFORGE", "FABRIC", "PURPUR", "SPIGOT", "QUILT"}, Description: "Minecraft server or MOD loader flavor"},
-				{Key: "VERSION", Label: "Game Version", Type: "string", DefaultValue: "1.21.4", Description: "Target Minecraft version (e.g. 1.21.4, 1.20.1, 1.12.2, or LATEST)"},
+				{Key: "VERSION", Label: "Game Version", Type: "string", DefaultValue: "1.21.4", Description: "Target Minecraft version (1.21.5–1.7.10, snapshots, or LATEST)"},
 				{Key: "JAVA_VERSION", Label: "Java Version", Type: "select", DefaultValue: "21", Options: []string{"21", "17", "11", "8"}, Description: "JVM major version matching Minecraft version"},
 				{Key: "MOD_LOADER_VERSION", Label: "MOD Loader Version (Forge / NeoForge / Fabric)", Type: "string", DefaultValue: "", Description: "Optional specific Forge/NeoForge/Fabric loader version"},
 				{Key: "MODRINTH_PROJECTS", Label: "Modrinth Mods (comma-separated slugs)", Type: "string", DefaultValue: "", Description: "Optional Modrinth project slugs to auto-install"},

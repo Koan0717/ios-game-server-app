@@ -43,6 +43,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
   MinecraftModLoader _termuxLoader = MinecraftModLoader.forge;
   JavaRuntimeVersion _termuxJava = JavaRuntimeVersion.java21;
   String _termuxMcVersion = '1.21.1';
+  bool _termuxShowAllVersions = false;
   int _termuxMaxMb = 2048;
 
   @override
@@ -1003,17 +1004,31 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
         Wrap(
           spacing: 6,
           runSpacing: 4,
-          children: const ['1.21.4', '1.21.1', '1.20.1', '1.16.5', '1.12.2'].map((v) {
-            return ChoiceChip(
-              label: Text(v, style: const TextStyle(fontSize: 11.5)),
-              selected: _termuxMcVersion == v,
-              onSelected: (_) => setState(() {
-                _termuxMcVersion = v;
-                _termuxJava = recommendedJavaForMcVersion(v);
-              }),
+          children: [
+            ...(_termuxShowAllVersions
+                    ? kMinecraftVersionPresets
+                    : kMinecraftPopularVersions)
+                .map((v) {
+              return ChoiceChip(
+                label: Text(v, style: const TextStyle(fontSize: 11.5)),
+                selected: _termuxMcVersion == v,
+                onSelected: (_) => setState(() {
+                  _termuxMcVersion = v;
+                  _termuxJava = recommendedJavaForMcVersion(v);
+                }),
+                visualDensity: VisualDensity.compact,
+              );
+            }),
+            ActionChip(
+              label: Text(
+                _termuxShowAllVersions ? '折りたたむ' : 'すべて表示 (${kMinecraftVersionPresets.length})',
+                style: const TextStyle(fontSize: 11.5),
+              ),
+              onPressed: () =>
+                  setState(() => _termuxShowAllVersions = !_termuxShowAllVersions),
               visualDensity: VisualDensity.compact,
-            );
-          }).toList(),
+            ),
+          ],
         ),
         const SizedBox(height: 6),
         const Text(

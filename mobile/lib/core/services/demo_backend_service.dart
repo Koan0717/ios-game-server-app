@@ -492,7 +492,7 @@ class DemoGameServerRepository implements GameServerRepository {
           label: 'バージョン',
           type: 'string',
           defaultValue: '1.21.4',
-          description: '1.21.4 / 1.20.1 / 1.12.2 / LATEST など',
+          description: '1.21.5〜1.7.10 / スナップショット / LATEST など',
         ),
         ConfigFieldSpec(
           key: 'JAVA_VERSION',

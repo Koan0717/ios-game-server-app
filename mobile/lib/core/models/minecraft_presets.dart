@@ -63,7 +63,48 @@ enum JavaRuntimeVersion {
   }
 }
 
+class MinecraftVersionGroup {
+  const MinecraftVersionGroup({
+    required this.id,
+    required this.label,
+    required this.versions,
+  });
+
+  final String id;
+  final String label;
+  final List<String> versions;
+}
+
 const List<String> kMinecraftVersionPresets = [
+  '1.21.5',
+  '1.21.4',
+  '1.21.3',
+  '1.21.1',
+  '1.21',
+  '1.20.6',
+  '1.20.4',
+  '1.20.2',
+  '1.20.1',
+  '1.20',
+  '1.19.4',
+  '1.19.2',
+  '1.18.2',
+  '1.17.1',
+  '1.16.5',
+  '1.15.2',
+  '1.14.4',
+  '1.13.2',
+  '1.12.2',
+  '1.11.2',
+  '1.10.2',
+  '1.9.4',
+  '1.8.9',
+  '1.7.10',
+  'LATEST',
+];
+
+const List<String> kMinecraftPopularVersions = [
+  '1.21.5',
   '1.21.4',
   '1.21.1',
   '1.20.4',
@@ -72,22 +113,92 @@ const List<String> kMinecraftVersionPresets = [
   '1.18.2',
   '1.16.5',
   '1.12.2',
+  '1.8.9',
+  '1.7.10',
+  'LATEST',
 ];
+
+final List<MinecraftVersionGroup> kMinecraftVersionGroups = [
+  const MinecraftVersionGroup(
+    id: 'popular',
+    label: '人気',
+    versions: kMinecraftPopularVersions,
+  ),
+  const MinecraftVersionGroup(
+    id: '1.21',
+    label: '1.21系',
+    versions: ['1.21.5', '1.21.4', '1.21.3', '1.21.1', '1.21', 'LATEST'],
+  ),
+  const MinecraftVersionGroup(
+    id: '1.20',
+    label: '1.20系',
+    versions: ['1.20.6', '1.20.4', '1.20.2', '1.20.1', '1.20'],
+  ),
+  const MinecraftVersionGroup(
+    id: '1.17-1.19',
+    label: '1.19〜1.17',
+    versions: ['1.19.4', '1.19.2', '1.18.2', '1.17.1'],
+  ),
+  const MinecraftVersionGroup(
+    id: '1.13-1.16',
+    label: '1.16〜1.13',
+    versions: ['1.16.5', '1.15.2', '1.14.4', '1.13.2'],
+  ),
+  const MinecraftVersionGroup(
+    id: '1.7-1.12',
+    label: '1.12〜1.7',
+    versions: ['1.12.2', '1.11.2', '1.10.2', '1.9.4', '1.8.9', '1.7.10'],
+  ),
+  MinecraftVersionGroup(
+    id: 'all',
+    label: 'すべて (${kMinecraftVersionPresets.length})',
+    versions: kMinecraftVersionPresets,
+  ),
+];
+
+/// Returns a short Japanese label hint for popular Minecraft Java versions.
+String? minecraftVersionTag(String version) {
+  switch (version.trim().toUpperCase()) {
+    case '1.21.5':
+      return '最新';
+    case '1.21.1':
+      return 'NeoForge定番';
+    case '1.20.1':
+      return 'MOD定番';
+    case '1.16.5':
+      return 'Java 11';
+    case '1.12.2':
+      return '旧MOD定番';
+    case '1.8.9':
+      return 'PvP定番';
+    case '1.7.10':
+      return 'クラシックMOD';
+    case 'LATEST':
+      return '自動最新';
+    default:
+      return null;
+  }
+}
 
 /// Returns the recommended Java major version for a given Minecraft Java version.
 JavaRuntimeVersion recommendedJavaForMcVersion(String mcVersion) {
   final v = mcVersion.trim().toUpperCase();
-  if (v.isEmpty || v == 'LATEST') return JavaRuntimeVersion.java21;
-  if (v.startsWith('1.21') || v.startsWith('1.20.5') || v.startsWith('1.20.6')) {
+  if (v.isEmpty || v == 'LATEST' || RegExp(r'^\d{2}W\d+').hasMatch(v)) {
     return JavaRuntimeVersion.java21;
   }
-  if (v.startsWith('1.17') ||
-      v.startsWith('1.18') ||
-      v.startsWith('1.19') ||
-      v.startsWith('1.20')) {
+  final match = RegExp(r'^1\.(\d+)(?:\.(\d+))?').firstMatch(v);
+  if (match == null) {
+    return JavaRuntimeVersion.java21;
+  }
+  final minor = int.tryParse(match.group(1) ?? '') ?? 21;
+  final patch = int.tryParse(match.group(2) ?? '') ?? 0;
+  if (minor >= 21 || (minor == 20 && patch >= 5)) {
+    return JavaRuntimeVersion.java21;
+  }
+  if (minor >= 17) {
     return JavaRuntimeVersion.java17;
   }
-  if (v.startsWith('1.16')) {
+  if (minor == 16) {
     return JavaRuntimeVersion.java11;
   }
   return JavaRuntimeVersion.java8;
