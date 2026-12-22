@@ -104,6 +104,30 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	for k, v := range req.EnvVars {
 		env[k] = v
 	}
+	if tpl.ID == "minecraft-java" {
+		if jv := strings.TrimSpace(env["JAVA_VERSION"]); jv == "8" || jv == "11" || jv == "17" || jv == "21" {
+			reqTag := strings.TrimSpace(req.DockerTag)
+			if reqTag == "" || reqTag == "latest" {
+				tag = "java" + jv
+			}
+		}
+		if strings.TrimSpace(env["MEMORY"]) == "" && memLimit > 0 {
+			env["MEMORY"] = fmt.Sprintf("%dM", memLimit)
+		}
+		if minMb := strings.TrimSpace(env["MEMORY_MIN_MB"]); minMb != "" && strings.TrimSpace(env["INIT_MEMORY"]) == "" {
+			env["INIT_MEMORY"] = minMb + "M"
+		}
+		if loaderVer := strings.TrimSpace(env["MOD_LOADER_VERSION"]); loaderVer != "" {
+			switch strings.ToUpper(strings.TrimSpace(env["TYPE"])) {
+			case "FORGE":
+				env["FORGE_VERSION"] = loaderVer
+			case "NEOFORGE":
+				env["NEOFORGE_VERSION"] = loaderVer
+			case "FABRIC":
+				env["FABRIC_LOADER_VERSION"] = loaderVer
+			}
+		}
+	}
 	props := tpl.DefaultProperties
 	for k, v := range req.Properties {
 		props[k] = v

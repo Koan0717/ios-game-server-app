@@ -2,14 +2,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/minecraft_presets.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/services/external_endpoint_monitor.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../server_detail/widgets/qr_share_dialog.dart';
+import '../../wizard/create_server_wizard_screen.dart';
 import 'mobile_setup_guide_sheet.dart';
 
 /// Reusable panel exposing an active on-device server to the internet via
-/// playit.gg / Tailscale status monitoring, Reverse Tunnel Relay, UPnP, or Termux.
+/// playit.gg / Tailscale status monitoring, Reverse Tunnel Relay, UPnP, or Termux / MOD PC.
 class ExternalAccessPanel extends ConsumerStatefulWidget {
   const ExternalAccessPanel({
     super.key,
@@ -34,15 +36,14 @@ class ExternalAccessPanel extends ConsumerStatefulWidget {
 }
 
 class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
-  static const String _termuxSnippet =
-      'pkg update && pkg install openjdk-21 tmux -y\n'
-      'mkdir -p ~/mc && cd ~/mc\n'
-      '# PaperMC の jar を配置して起動\n'
-      'java -Xms1G -Xmx2G -jar paper.jar --nogui';
-
   late final TextEditingController _relayUrlController;
-  // 0: playit/external monitor, 1: relay, 2: upnp, 3: termux
+  // 0: playit/external monitor, 1: relay, 2: upnp, 3: termux (Android) / MOD PC (iOS)
   int _selectedMode = 0;
+
+  MinecraftModLoader _termuxLoader = MinecraftModLoader.forge;
+  JavaRuntimeVersion _termuxJava = JavaRuntimeVersion.java21;
+  String _termuxMcVersion = '1.21.1';
+  int _termuxMaxMb = 2048;
 
   @override
   void initState() {
@@ -159,6 +160,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
     final tunnel = ref.watch(externalTunnelProvider);
     final upnp = ref.watch(upnpPortMapperProvider);
     final extState = ref.watch(externalEndpointsProvider);
+    final caps = ref.watch(deviceTelemetryProvider);
+    final isIos = caps.isIos;
     final anyOnline =
         tunnel.isConnected || upnp.isMapped || extState.onlineCount > 0;
 
@@ -261,7 +264,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                 visualDensity: VisualDensity.compact,
               ),
               ChoiceChip(
-                label: const Text('Termux フル版'),
+                label: Text(isIos ? 'MOD / PC連携' : 'Termux フル版'),
                 selected: _selectedMode == 3,
                 onSelected: (_) => setState(() => _selectedMode = 3),
                 visualDensity: VisualDensity.compact,
@@ -272,7 +275,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
           if (_selectedMode == 0) _buildExternalMonitorSection(extState),
           if (_selectedMode == 1) _buildRelaySection(tunnel),
           if (_selectedMode == 2) _buildUpnpSection(upnp),
-          if (_selectedMode == 3) _buildTermuxSection(),
+          if (_selectedMode == 3)
+            (isIos ? _buildIosModPcSection() : _buildTermuxSection()),
         ],
       ),
     );
@@ -914,17 +918,130 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
     );
   }
 
-  Widget _buildTermuxSection() {
+  Widget _buildIosModPcSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Android 単体で本格的な PaperMC / PocketMine-MP を動かしたい場合は、Termux 上で Java サーバーを起動し、playit.gg または GameForge リレートンネルで外部公開できます。',
+          'iOS は OS のセキュリティ制限により、アプリ内での JVM（Forge / NeoForge / Java サーバー本体）直接実行が制限されています。\n'
+          '代わりに、Windows 版 GameForge / 自宅 PC / VPS に MOD サーバーを作成して、この iPhone から遠隔操作・コンソール管理・playit.gg 公開できます。',
+          style: TextStyle(
+            fontSize: 12,
+            color: AppColors.textSecondary,
+            height: 1.45,
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const CreateServerWizardScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.extension_rounded, size: 18),
+            label: const Text('Java / MOD サーバーを作成 (PC / VPS)'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTermuxSection() {
+    final minMb = (_termuxMaxMb / 2).round().clamp(512, _termuxMaxMb);
+    final script = buildTermuxModScript(
+      loader: _termuxLoader,
+      javaVersion: _termuxJava,
+      mcVersion: _termuxMcVersion,
+      minMb: minMb,
+      maxMb: _termuxMaxMb,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Android 単体で本格的な PaperMC / Forge / NeoForge / Fabric を動かす場合、下の条件を選ぶと Termux 用セットアップコマンドが自動生成されます。',
           style: TextStyle(
             fontSize: 12,
             color: AppColors.textSecondary,
             height: 1.4,
           ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'MOD ローダー / 種別',
+          style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            MinecraftModLoader.paper,
+            MinecraftModLoader.forge,
+            MinecraftModLoader.neoforge,
+            MinecraftModLoader.fabric,
+            MinecraftModLoader.vanilla,
+          ].map((loader) {
+            return ChoiceChip(
+              label: Text(loader.displayName, style: const TextStyle(fontSize: 11.5)),
+              selected: _termuxLoader == loader,
+              onSelected: (_) => setState(() => _termuxLoader = loader),
+              visualDensity: VisualDensity.compact,
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'MC バージョン（Java 自動連動）',
+          style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: const ['1.21.4', '1.21.1', '1.20.1', '1.16.5', '1.12.2'].map((v) {
+            return ChoiceChip(
+              label: Text(v, style: const TextStyle(fontSize: 11.5)),
+              selected: _termuxMcVersion == v,
+              onSelected: (_) => setState(() {
+                _termuxMcVersion = v;
+                _termuxJava = recommendedJavaForMcVersion(v);
+              }),
+              visualDensity: VisualDensity.compact,
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Java バージョン / RAM',
+          style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            ...JavaRuntimeVersion.values.map((jv) {
+              return ChoiceChip(
+                label: Text(jv.label, style: const TextStyle(fontSize: 11.5)),
+                selected: _termuxJava == jv,
+                onSelected: (_) => setState(() => _termuxJava = jv),
+                visualDensity: VisualDensity.compact,
+              );
+            }),
+            ...[1024, 2048, 3072, 4096].map((mb) {
+              return ChoiceChip(
+                label: Text('${mb ~/ 1024}GB', style: const TextStyle(fontSize: 11.5)),
+                selected: _termuxMaxMb == mb,
+                onSelected: (_) => setState(() => _termuxMaxMb = mb),
+                visualDensity: VisualDensity.compact,
+              );
+            }),
+          ],
         ),
         const SizedBox(height: 8),
         Container(
@@ -936,7 +1053,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
             border: Border.all(color: AppColors.border),
           ),
           child: SelectableText(
-            _termuxSnippet,
+            script,
             style: AppTheme.consoleStyleWithColor(
               AppColors.textPrimary,
               fontSize: 11,
@@ -947,7 +1064,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            onPressed: () => _copy(_termuxSnippet, 'Termux コマンド'),
+            onPressed: () => _copy(script, 'Termux コマンド'),
             icon: const Icon(Icons.copy_rounded, size: 16),
             label: const Text('セットアップコマンドをコピー'),
           ),

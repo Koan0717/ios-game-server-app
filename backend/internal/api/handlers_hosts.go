@@ -18,6 +18,10 @@ func (s *Server) handleListHosts(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func (s *Server) handleHostSystemInfo(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, collectHostSystemInfo(s.mgr.ContainerMode()))
+}
+
 func (s *Server) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name    string   `json:"name"`

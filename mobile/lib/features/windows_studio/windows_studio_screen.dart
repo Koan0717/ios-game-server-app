@@ -1,0 +1,705 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/models/minecraft_presets.dart';
+import '../../core/providers/app_providers.dart';
+import '../../core/services/windows_host_service.dart';
+import '../../core/theme/app_theme.dart';
+
+/// Windows Desktop Server Studio — hardware/Java detection, RAM/CPU allocation,
+/// Forge/NeoForge/Fabric/Paper workspace generation (`start.bat`, `user_jvm_args.txt`),
+/// and local server launcher + live console.
+class WindowsStudioScreen extends ConsumerStatefulWidget {
+  const WindowsStudioScreen({super.key});
+
+  @override
+  ConsumerState<WindowsStudioScreen> createState() =>
+      _WindowsStudioScreenState();
+}
+
+class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _dirController = TextEditingController();
+  final TextEditingController _portController = TextEditingController();
+  final TextEditingController _maxPlayersController = TextEditingController();
+  final TextEditingController _loaderVerController = TextEditingController();
+  final TextEditingController _modrinthController = TextEditingController();
+  final TextEditingController _javaPathController = TextEditingController();
+  final TextEditingController _cmdController = TextEditingController();
+  bool _syncedControllers = false;
+
+  static const List<int> _ramPresetsMb = [2048, 4096, 6144, 8192, 12288, 16384];
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _dirController.dispose();
+    _portController.dispose();
+    _maxPlayersController.dispose();
+    _loaderVerController.dispose();
+    _modrinthController.dispose();
+    _javaPathController.dispose();
+    _cmdController.dispose();
+    super.dispose();
+  }
+
+  void _syncInitialControllers(WindowsLocalServerConfig cfg) {
+    if (_syncedControllers) return;
+    _syncedControllers = true;
+    _nameController.text = cfg.serverName;
+    _dirController.text = cfg.serverDir;
+    _portController.text = cfg.port.toString();
+    _maxPlayersController.text = cfg.maxPlayers.toString();
+    _loaderVerController.text = cfg.loaderVersion;
+    _modrinthController.text = cfg.modrinthSlugs;
+    _javaPathController.text = cfg.javaPath;
+  }
+
+  void _applyTextToConfig() {
+    final notifier = ref.read(windowsStudioProvider.notifier);
+    final current = ref.read(windowsStudioProvider).config;
+    notifier.updateConfig(
+      current.copyWith(
+        serverName: _nameController.text.trim().isEmpty
+            ? current.serverName
+            : _nameController.text.trim(),
+        serverDir: _dirController.text.trim().isEmpty
+            ? current.serverDir
+            : _dirController.text.trim(),
+        port: int.tryParse(_portController.text.trim()) ?? current.port,
+        maxPlayers:
+            int.tryParse(_maxPlayersController.text.trim()) ??
+            current.maxPlayers,
+        loaderVersion: _loaderVerController.text.trim(),
+        modrinthSlugs: _modrinthController.text.trim(),
+        javaPath: _javaPathController.text.trim().isEmpty
+            ? 'java'
+            : _javaPathController.text.trim(),
+      ),
+    );
+  }
+
+  void _copy(String text, String label) {
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('$labelをコピーしました')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = ref.watch(windowsStudioProvider);
+    final sys = st.systemInfo;
+    final cfg = st.config;
+    _syncInitialControllers(cfg);
+
+    final totalRamMb = math.max(4096, sys.totalMemoryMb);
+    final maxAllocLimit = math.max(4096, (totalRamMb ~/ 512) * 512);
+    final safeMaxMb = cfg.memoryMaxMb.clamp(512, maxAllocLimit);
+    final safeMinMb = cfg.memoryMinMb.clamp(256, safeMaxMb);
+    final allocRatio = totalRamMb > 0 ? (safeMaxMb / totalRamMb).clamp(0.0, 1.0) : 0.0;
+    final isHighRam = allocRatio > 0.75;
+
+    final jvmArgs = buildJvmArgs(
+      minMb: safeMinMb,
+      maxMb: safeMaxMb,
+      useAikar: cfg.useAikarFlags,
+    );
+    final startBatPreview = buildWindowsStartBat(
+      loader: cfg.modLoader,
+      javaVersion: cfg.javaVersion,
+      mcVersion: cfg.mcVersion,
+      minMb: safeMinMb,
+      maxMb: safeMaxMb,
+      javaPath: cfg.javaPath,
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Windows サーバー構築スタジオ'),
+        actions: [
+          IconButton(
+            tooltip: 'PC情報・Java を再検出',
+            onPressed: () =>
+                ref.read(windowsStudioProvider.notifier).refreshSystem(),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          // 1. PC Hardware & Java Runtime Card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.desktop_windows_rounded, color: AppColors.primary, size: 20),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'PC ハードウェア & Java 環境',
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: (sys.isWindows ? AppColors.running : AppColors.accent)
+                              .withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          sys.isWindows ? 'Windows ネイティブ' : 'スクリプト生成対応',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: sys.isWindows ? AppColors.running : AppColors.accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'OS: ${sys.osName}  •  CPU: ${sys.cpuCores} コア',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'PC 搭載 RAM: ${(sys.totalMemoryMb / 1024).toStringAsFixed(1)} GB（空き ${(sys.freeMemoryMb / 1024).toStringAsFixed(1)} GB）',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: sys.memoryUsageRatio,
+                      minHeight: 6,
+                      backgroundColor: AppColors.surfaceHigh,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (sys.detectedJavas.isNotEmpty) ...[
+                    const Text(
+                      '検出された Java:',
+                      style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 4),
+                    ...sys.detectedJavas.take(3).map(
+                      (j) => Text(
+                        '• $j',
+                        style: AppTheme.consoleStyleWithColor(
+                          AppColors.running,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Java 未検出（推奨: ${cfg.javaVersion.label}）',
+                          style: const TextStyle(fontSize: 12, color: AppColors.starting),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _copy(
+                            'winget install ${cfg.javaVersion.wingetId}',
+                            'winget インストールコマンド',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.copy_rounded, size: 14),
+                          label: const Text('winget コマンドをコピー', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 2. RAM / Memory & CPU Allocation Card
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+              side: BorderSide(
+                color: isHighRam
+                    ? AppColors.starting.withValues(alpha: 0.6)
+                    : AppColors.border,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.memory_rounded, color: AppColors.accent, size: 20),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'メモリー (RAM) / CPU 割り当て',
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _ramPresetsMb.map((mb) {
+                      final label = '${mb ~/ 1024} GB';
+                      return ChoiceChip(
+                        label: Text(label),
+                        selected: safeMaxMb == mb,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) {
+                          final nextMax = mb.clamp(512, maxAllocLimit);
+                          final nextMin = math.min(nextMax, math.max(1024, nextMax ~/ 2));
+                          ref.read(windowsStudioProvider.notifier).updateConfig(
+                                cfg.copyWith(memoryMaxMb: nextMax, memoryMinMb: nextMin),
+                              );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 2,
+                      children: [
+                        const Text('最小メモリ (-Xms)', style: TextStyle(fontSize: 12.5)),
+                        Text(
+                          '${(safeMinMb / 1024).toStringAsFixed(1)} GB ($safeMinMb MB)',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.primary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Slider(
+                    value: safeMinMb.toDouble(),
+                    min: 256,
+                    max: math.max(512, safeMaxMb).toDouble(),
+                    divisions: math.max(1, ((math.max(512, safeMaxMb) - 256) / 256).round()),
+                    onChanged: (v) => ref.read(windowsStudioProvider.notifier).updateConfig(
+                          cfg.copyWith(memoryMinMb: v.round()),
+                        ),
+                  ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 2,
+                      children: [
+                        const Text('最大メモリ (-Xmx)', style: TextStyle(fontSize: 12.5)),
+                        Text(
+                          '${(safeMaxMb / 1024).toStringAsFixed(1)} GB ($safeMaxMb MB)',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: isHighRam ? AppColors.starting : AppColors.accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Slider(
+                    value: safeMaxMb.toDouble(),
+                    min: 512,
+                    max: maxAllocLimit.toDouble(),
+                    divisions: math.max(1, ((maxAllocLimit - 512) / 512).round()),
+                    onChanged: (v) {
+                      final nextMax = v.round();
+                      ref.read(windowsStudioProvider.notifier).updateConfig(
+                            cfg.copyWith(
+                              memoryMaxMb: nextMax,
+                              memoryMinMb: math.min(safeMinMb, nextMax),
+                            ),
+                          );
+                    },
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'PC 搭載 RAM 比: ${(allocRatio * 100).toStringAsFixed(0)}%${isHighRam ? "（OS用の空き確保を推奨）" : ""}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: isHighRam ? AppColors.starting : AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: allocRatio,
+                      minHeight: 6,
+                      backgroundColor: AppColors.surfaceHigh,
+                      color: isHighRam ? AppColors.starting : AppColors.accent,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'CPU コア上限: ${cfg.cpuCoresLimit} / ${sys.cpuCores} コア',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [1, 2, 4, 6, 8, 12, 16]
+                        .where((c) => c <= math.max(4, sys.cpuCores))
+                        .map((c) => ChoiceChip(
+                              label: Text('$c コア'),
+                              selected: cfg.cpuCoresLimit == c,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) =>
+                                  ref.read(windowsStudioProvider.notifier).updateConfig(
+                                        cfg.copyWith(cpuCoresLimit: c),
+                                      ),
+                            ))
+                        .toList(),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text("Aikar's G1GC 最適化フラグ", style: TextStyle(fontSize: 13)),
+                    subtitle: const Text(
+                      'user_jvm_args.txt に最適化 GC 設定を自動出力',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: cfg.useAikarFlags,
+                    onChanged: (v) =>
+                        ref.read(windowsStudioProvider.notifier).updateConfig(
+                              cfg.copyWith(useAikarFlags: v),
+                            ),
+                  ),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.bg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: SelectableText(
+                      jvmArgs.take(4).join(' ') + (jvmArgs.length > 4 ? ' ... (${jvmArgs.length} flags)' : ''),
+                      style: AppTheme.consoleStyleWithColor(AppColors.textPrimary, fontSize: 11),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 3. Server Builder Card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.build_rounded, color: AppColors.primary, size: 19),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'サーバー構築設定（Java / MOD 対応）',
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _nameController,
+                    onChanged: (_) => _applyTextToConfig(),
+                    decoration: const InputDecoration(labelText: 'サーバー名', isDense: true),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _dirController,
+                    onChanged: (_) => _applyTextToConfig(),
+                    decoration: const InputDecoration(
+                      labelText: '保存先フォルダ',
+                      hintText: r'C:\GameForgeServers\survival',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _portController,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => _applyTextToConfig(),
+                          decoration: const InputDecoration(labelText: 'ポート番号', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _maxPlayersController,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => _applyTextToConfig(),
+                          decoration: const InputDecoration(labelText: '最大プレイヤー数', isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('MOD ローダー / 種別', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: MinecraftModLoader.values.map((loader) {
+                      return ChoiceChip(
+                        label: Text(loader.displayName),
+                        selected: cfg.modLoader == loader,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) =>
+                            ref.read(windowsStudioProvider.notifier).updateConfig(
+                                  cfg.copyWith(modLoader: loader),
+                                ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('Minecraft バージョン（Java 自動連動）', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: kMinecraftVersionPresets.map((v) {
+                      return ChoiceChip(
+                        label: Text(v),
+                        selected: cfg.mcVersion == v,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) =>
+                            ref.read(windowsStudioProvider.notifier).updateConfig(
+                                  cfg.copyWith(
+                                    mcVersion: v,
+                                    javaVersion: recommendedJavaForMcVersion(v),
+                                  ),
+                                ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('Java バージョン', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: JavaRuntimeVersion.values.map((jv) {
+                      return ChoiceChip(
+                        label: Text(jv.label),
+                        selected: cfg.javaVersion == jv,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) =>
+                            ref.read(windowsStudioProvider.notifier).updateConfig(
+                                  cfg.copyWith(javaVersion: jv),
+                                ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _javaPathController,
+                    onChanged: (_) => _applyTextToConfig(),
+                    decoration: const InputDecoration(
+                      labelText: 'java.exe パス (任意)',
+                      hintText: r'例: java または C:\Program Files\Eclipse Adoptium\...\java.exe',
+                      isDense: true,
+                    ),
+                  ),
+                  if (cfg.modLoader.supportsMods) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _loaderVerController,
+                      onChanged: (_) => _applyTextToConfig(),
+                      decoration: InputDecoration(
+                        labelText: '${cfg.modLoader.displayName} ローダーバージョン (任意)',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _modrinthController,
+                      onChanged: (_) => _applyTextToConfig(),
+                      decoration: const InputDecoration(
+                        labelText: 'Modrinth MOD スラッグ (カンマ区切り)',
+                        hintText: '例: lithium, ferrite-core, jei',
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 4. Actions & Live Console
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () {
+                  _applyTextToConfig();
+                  ref.read(windowsStudioProvider.notifier).prepareWorkspace();
+                },
+                icon: const Icon(Icons.save_rounded, size: 18),
+                label: const Text('構成ファイル生成 (start.bat / user_jvm_args.txt)'),
+              ),
+              if (st.isRunning)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                  ),
+                  onPressed: () =>
+                      ref.read(windowsStudioProvider.notifier).stopServer(),
+                  icon: const Icon(Icons.stop_rounded, size: 18),
+                  label: const Text('停止'),
+                )
+              else
+                FilledButton.tonalIcon(
+                  onPressed: () {
+                    _applyTextToConfig();
+                    ref.read(windowsStudioProvider.notifier).startServer();
+                  },
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: const Text('ローカル起動'),
+                ),
+              OutlinedButton.icon(
+                onPressed: () => _copy(startBatPreview, 'start.bat'),
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('start.bat をコピー'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.terminal_rounded, color: AppColors.primary, size: 18),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Windows ローカルコンソール',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (st.pid != null)
+                        Text(
+                          'PID ${st.pid}',
+                          style: AppTheme.consoleStyleWithColor(AppColors.running, fontSize: 11),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    height: 180,
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.bg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: st.logs.isEmpty
+                        ? const Center(
+                            child: Text(
+                              '「構成ファイル生成」または「ローカル起動」を実行するとログが表示されます',
+                              style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: st.logs.length,
+                            itemBuilder: (_, idx) => Padding(
+                              padding: const EdgeInsets.only(bottom: 3),
+                              child: Text(
+                                st.logs[idx],
+                                style: AppTheme.consoleStyleWithColor(
+                                  AppColors.textPrimary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _cmdController,
+                          style: AppTheme.consoleStyleWithColor(AppColors.textPrimary, fontSize: 12),
+                          onSubmitted: (v) {
+                            ref.read(windowsStudioProvider.notifier).sendCommand(v);
+                            _cmdController.clear();
+                          },
+                          decoration: const InputDecoration(
+                            hintText: 'コマンドを送信 (例: list, save-all, stop)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: () {
+                          ref
+                              .read(windowsStudioProvider.notifier)
+                              .sendCommand(_cmdController.text);
+                          _cmdController.clear();
+                        },
+                        child: const Text('送信'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

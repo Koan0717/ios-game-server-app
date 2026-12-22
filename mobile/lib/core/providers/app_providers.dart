@@ -14,6 +14,7 @@ import '../services/local_lan_server.dart';
 import '../services/standalone_game_server.dart';
 import '../services/storage_service.dart';
 import '../services/upnp_port_mapper.dart';
+import '../services/windows_host_service.dart';
 
 /// SharedPreferences-backed persistence provider.
 /// Overridden in `main.dart` with an initialized [StorageService].
@@ -724,6 +725,9 @@ class StandaloneGameServerNotifier extends Notifier<StandaloneServerState> {
     required String motd,
     required int port,
     int maxPlayers = 10,
+    String mcVersion = '1.21.4',
+    String modLoader = 'VANILLA',
+    String javaVersion = '21',
   }) async {
     final server = _server ?? StandaloneGameServer();
     _server = server;
@@ -733,6 +737,9 @@ class StandaloneGameServerNotifier extends Notifier<StandaloneServerState> {
       motd: motd,
       port: port,
       maxPlayers: maxPlayers,
+      mcVersion: mcVersion,
+      modLoader: modLoader,
+      javaVersion: javaVersion,
     );
     state = next;
     if (next.isRunning) {
@@ -1323,5 +1330,102 @@ class DeviceConsoleNotifier extends Notifier<DeviceConsoleState> {
       default:
         _append('warn', '不明なコマンド: "$verb" ("help" で一覧表示)');
     }
+  }
+}
+
+/// Manages Windows dedicated desktop server studio state (RAM allocation, Java/MOD config, local launcher).
+final windowsStudioProvider =
+    NotifierProvider<WindowsStudioNotifier, WindowsLocalServerState>(
+      WindowsStudioNotifier.new,
+    );
+
+class WindowsStudioNotifier extends Notifier<WindowsLocalServerState> {
+  WindowsHostService? _service;
+  StreamSubscription<String>? _logSub;
+
+  @override
+  WindowsLocalServerState build() {
+    final service = WindowsHostService();
+    _service = service;
+    _logSub = service.logs.listen((line) {
+      final nextLogs = [...state.logs, line];
+      if (nextLogs.length > 200) {
+        nextLogs.removeRange(0, nextLogs.length - 200);
+      }
+      state = state.copyWith(
+        logs: nextLogs,
+        isRunning: service.isRunning,
+        pid: service.pid,
+        clearPid: !service.isRunning,
+      );
+    });
+    ref.onDispose(() {
+      _logSub?.cancel();
+      _logSub = null;
+      _service?.dispose();
+      _service = null;
+    });
+    Future.microtask(refreshSystem);
+    return const WindowsLocalServerState(
+      systemInfo: WindowsSystemInfo(
+        osName: '検出中…',
+        cpuCores: 8,
+        totalMemoryMb: 16384,
+        freeMemoryMb: 8192,
+        defaultServerRoot: r'C:\GameForgeServers',
+        isWindows: false,
+        supportsLocalFiles: false,
+      ),
+      config: WindowsLocalServerConfig(),
+    );
+  }
+
+  Future<void> refreshSystem() async {
+    final svc = _service;
+    if (svc == null) return;
+    final info = await svc.inspectSystem();
+    final currentDir = state.config.serverDir;
+    final shouldUpdateRoot =
+        currentDir == r'C:\GameForgeServers\survival' && !info.isWindows;
+    state = state.copyWith(
+      systemInfo: info,
+      config: shouldUpdateRoot
+          ? state.config.copyWith(serverDir: '${info.defaultServerRoot}/survival')
+          : state.config,
+    );
+  }
+
+  void updateConfig(WindowsLocalServerConfig next) {
+    state = state.copyWith(config: next, clearError: true);
+  }
+
+  Future<String> prepareWorkspace() async {
+    final svc = _service ?? WindowsHostService();
+    _service = svc;
+    final path = await svc.prepareWorkspace(state.config);
+    state = state.copyWith(configGenerated: true, workspacePath: path);
+    return path;
+  }
+
+  Future<bool> startServer() async {
+    final svc = _service ?? WindowsHostService();
+    _service = svc;
+    final ok = await svc.startLocalServer(state.config);
+    state = state.copyWith(
+      isRunning: ok && svc.isRunning,
+      pid: svc.pid,
+      clearPid: !ok || !svc.isRunning,
+      configGenerated: true,
+    );
+    return ok;
+  }
+
+  Future<void> sendCommand(String command) async {
+    await _service?.sendCommand(command);
+  }
+
+  Future<void> stopServer() async {
+    await _service?.stopLocalServer();
+    state = state.copyWith(isRunning: false, clearPid: true);
   }
 }

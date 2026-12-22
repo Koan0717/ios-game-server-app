@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/minecraft_presets.dart';
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/services/game_server_repository.dart';
@@ -34,7 +35,7 @@ class _VolumeRow {
   }
 }
 
-/// 3-step server creation wizard supporting all 8 templates, custom Docker, and Auto-Sleep.
+/// 3-step server creation wizard supporting all 8 templates, Java/MOD loaders, custom Docker, and Auto-Sleep.
 class CreateServerWizardScreen extends ConsumerStatefulWidget {
   const CreateServerWizardScreen({super.key});
 
@@ -64,20 +65,29 @@ class _CreateServerWizardScreenState
   String _selectedCategory = 'all';
   GameTemplate? _selectedTemplate;
 
-  // Step 2: resources & custom docker
+  // Step 2: resources, Java/MOD & custom docker
   final _step2FormKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _portController = TextEditingController();
   final _dockerImageController = TextEditingController();
   final _dockerTagController = TextEditingController();
   final _startupCommandController = TextEditingController();
+  final _mcLoaderVersionController = TextEditingController();
+  final _mcModrinthController = TextEditingController();
   final List<_EnvRow> _envRows = [];
   final List<_VolumeRow> _volumeRows = [];
 
   String? _selectedHostId;
   int _maxPlayers = 16;
   int _memoryLimitMb = 2048;
+  int _memoryMinMb = 1024;
   double _cpuLimitCores = 2.0;
+
+  // Minecraft Java & MOD loader presets
+  MinecraftModLoader _mcLoader = MinecraftModLoader.paper;
+  JavaRuntimeVersion _mcJavaVersion = JavaRuntimeVersion.java21;
+  String _mcVersion = '1.21.4';
+  bool _useAikarFlags = true;
 
   // Step 3: dynamic config, whitelist & auto-sleep
   final Map<String, String> _configValues = {};
@@ -99,6 +109,8 @@ class _CreateServerWizardScreenState
     _dockerImageController.dispose();
     _dockerTagController.dispose();
     _startupCommandController.dispose();
+    _mcLoaderVersionController.dispose();
+    _mcModrinthController.dispose();
     _whitelistController.dispose();
     _disposeEnvAndVolumes();
     _disposeFieldControllers();
@@ -135,6 +147,19 @@ class _CreateServerWizardScreenState
           template.minMemoryMb,
           template.recommendedMemoryMb,
         );
+        _memoryMinMb = math.min(
+          _memoryLimitMb,
+          template.id == 'minecraft-java' ? 2048 : template.minMemoryMb,
+        );
+        _mcLoader = MinecraftModLoader.fromEnv(template.defaultEnv['TYPE']);
+        _mcVersion = template.defaultEnv['VERSION'] ?? '1.21.4';
+        _mcJavaVersion = JavaRuntimeVersion.fromMajor(
+          template.defaultEnv['JAVA_VERSION'] ??
+              recommendedJavaForMcVersion(_mcVersion).majorVersion,
+        );
+        _useAikarFlags = true;
+        _mcLoaderVersionController.clear();
+        _mcModrinthController.clear();
         _cpuLimitCores = template.isLanRoom
             ? 1.0
             : (template.recommendedMemoryMb >= 8192 ? 4.0 : 2.0);
@@ -258,6 +283,26 @@ class _CreateServerWizardScreenState
       String? startupCommand;
       String? dockerImage;
       String? dockerTag;
+
+      if (template.id == 'minecraft-java') {
+        final safeMin = _memoryMinMb.clamp(512, _memoryLimitMb);
+        dockerTag = _mcJavaVersion.dockerTag;
+        envVars['TYPE'] = _mcLoader.envValue;
+        envVars['VERSION'] = _mcVersion;
+        envVars['JAVA_VERSION'] = _mcJavaVersion.majorVersion;
+        envVars['MEMORY'] = '${_memoryLimitMb}M';
+        envVars['MEMORY_MIN_MB'] = '$safeMin';
+        envVars['INIT_MEMORY'] = '${safeMin}M';
+        envVars['USE_AIKAR_FLAGS'] = '$_useAikarFlags';
+        final loaderVer = _mcLoaderVersionController.text.trim();
+        if (loaderVer.isNotEmpty) {
+          envVars['MOD_LOADER_VERSION'] = loaderVer;
+        }
+        final modrinth = _mcModrinthController.text.trim();
+        if (modrinth.isNotEmpty) {
+          envVars['MODRINTH_PROJECTS'] = modrinth;
+        }
+      }
 
       if (template.isCustomDocker) {
         dockerImage = _dockerImageController.text.trim();
@@ -726,11 +771,180 @@ class _CreateServerWizardScreenState
               ),
             ),
           ),
+          if (template.id == 'minecraft-java') ...[
+            const SizedBox(height: 14),
+            _buildJavaModSection(minMem: minMem, maxMem: maxMem),
+          ],
           if (template.isCustomDocker) ...[
             const SizedBox(height: 14),
             _buildCustomDockerSection(),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildJavaModSection({required int minMem, required int maxMem}) {
+    final recommendedJava = recommendedJavaForMcVersion(_mcVersion);
+    final safeMin = _memoryMinMb.clamp(512, _memoryLimitMb.clamp(512, maxMem));
+    final safeMax = _memoryLimitMb.clamp(minMem, maxMem);
+
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        side: BorderSide(color: AppColors.primary.withValues(alpha: 0.45)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.extension_rounded, color: AppColors.primary, size: 19),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Java バージョン & MOD サーバー設定',
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Docker イメージ: itzg/minecraft-server:${_mcJavaVersion.dockerTag}  •  推奨: ${recommendedJava.label}',
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'MOD ローダー / サーバー種別',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: MinecraftModLoader.values.map((loader) {
+                return ChoiceChip(
+                  label: Text(loader.displayName),
+                  selected: _mcLoader == loader,
+                  onSelected: (_) => setState(() => _mcLoader = loader),
+                  visualDensity: VisualDensity.compact,
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _mcLoader.description,
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Minecraft バージョン（Java 自動連動）',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: kMinecraftVersionPresets.map((v) {
+                return ChoiceChip(
+                  label: Text(v),
+                  selected: _mcVersion == v,
+                  onSelected: (_) {
+                    setState(() {
+                      _mcVersion = v;
+                      _mcJavaVersion = recommendedJavaForMcVersion(v);
+                    });
+                  },
+                  visualDensity: VisualDensity.compact,
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Java バージョン',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: JavaRuntimeVersion.values.map((jv) {
+                final isRec = jv == recommendedJava;
+                return ChoiceChip(
+                  label: Text(isRec ? '${jv.label} (推奨)' : jv.label),
+                  selected: _mcJavaVersion == jv,
+                  onSelected: (_) => setState(() => _mcJavaVersion = jv),
+                  visualDensity: VisualDensity.compact,
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 2,
+                children: [
+                  const Text('最小 RAM (-Xms)', style: TextStyle(fontSize: 13)),
+                  Text(
+                    '${formatMemoryMb(safeMin)} / 最大 ${formatMemoryMb(safeMax)}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Slider(
+              value: safeMin.toDouble(),
+              min: 512,
+              max: math.max(512, safeMax).toDouble(),
+              divisions: math.max(1, ((math.max(512, safeMax) - 512) / 512).round()),
+              label: formatMemoryMb(safeMin),
+              onChanged: (v) => setState(() => _memoryMinMb = v.round()),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Aikar\'s G1GC 最適化フラグ',
+                style: TextStyle(fontSize: 13),
+              ),
+              subtitle: const Text(
+                'MOD サーバーや大人数プレイ時のラグ（GC停止）を軽減',
+                style: TextStyle(fontSize: 11.5),
+              ),
+              value: _useAikarFlags,
+              onChanged: (v) => setState(() => _useAikarFlags = v),
+            ),
+            if (_mcLoader.supportsMods) ...[
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _mcLoaderVersionController,
+                decoration: InputDecoration(
+                  labelText: '${_mcLoader.displayName} バージョン (任意)',
+                  hintText: '空欄で推奨最新版を自動取得',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _mcModrinthController,
+                decoration: const InputDecoration(
+                  labelText: 'Modrinth MOD スラッグ (カンマ区切り・任意)',
+                  hintText: '例: lithium, ferrite-core, jei',
+                  isDense: true,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

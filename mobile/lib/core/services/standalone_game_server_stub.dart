@@ -19,6 +19,9 @@ class StandaloneServerState {
     this.port = 25565,
     this.protocol = 'tcp',
     this.maxPlayers = 10,
+    this.mcVersion = '1.21.4',
+    this.modLoader = 'VANILLA',
+    this.javaVersion = '21',
     this.pingCount = 0,
     this.activeConnections = 0,
     this.logs = const [],
@@ -34,6 +37,9 @@ class StandaloneServerState {
   final int port;
   final String protocol;
   final int maxPlayers;
+  final String mcVersion;
+  final String modLoader;
+  final String javaVersion;
   final int pingCount;
   final int activeConnections;
   final List<String> logs;
@@ -51,6 +57,9 @@ class StandaloneServerState {
     int? port,
     String? protocol,
     int? maxPlayers,
+    String? mcVersion,
+    String? modLoader,
+    String? javaVersion,
     int? pingCount,
     int? activeConnections,
     List<String>? logs,
@@ -67,6 +76,9 @@ class StandaloneServerState {
       port: port ?? this.port,
       protocol: protocol ?? this.protocol,
       maxPlayers: maxPlayers ?? this.maxPlayers,
+      mcVersion: mcVersion ?? this.mcVersion,
+      modLoader: modLoader ?? this.modLoader,
+      javaVersion: javaVersion ?? this.javaVersion,
       pingCount: pingCount ?? this.pingCount,
       activeConnections: activeConnections ?? this.activeConnections,
       logs: logs ?? this.logs,
@@ -95,6 +107,9 @@ class StandaloneGameServer {
     required String motd,
     required int port,
     int maxPlayers = 10,
+    String mcVersion = '1.21.4',
+    String modLoader = 'VANILLA',
+    String javaVersion = '21',
   }) async {
     _state = _state.copyWith(
       engineType: engineType,
@@ -102,6 +117,9 @@ class StandaloneGameServer {
       motd: motd,
       port: port,
       maxPlayers: maxPlayers,
+      mcVersion: mcVersion,
+      modLoader: modLoader,
+      javaVersion: javaVersion,
       isRunning: false,
       error: 'Webブラウザ環境ではTCP/UDPゲームサーバーを直接起動できません。',
     );

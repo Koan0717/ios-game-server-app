@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/minecraft_presets.dart';
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/services/local_lan_server.dart';
@@ -45,6 +46,9 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
   );
 
   StandaloneEngineType _selectedEngine = StandaloneEngineType.lanRoom;
+  MinecraftModLoader _mcLoader = MinecraftModLoader.vanilla;
+  String _mcVersion = '1.21.4';
+  JavaRuntimeVersion _mcJavaVersion = JavaRuntimeVersion.java21;
 
   final List<LanLoopbackPlayer> _loopbackPlayers = [];
   int _testBotCounter = 1;
@@ -200,6 +204,9 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
             motd: motd,
             port: port,
             maxPlayers: maxPlayers.clamp(1, 200),
+            mcVersion: _mcVersion,
+            modLoader: _mcLoader.envValue,
+            javaVersion: _mcJavaVersion.majorVersion,
           );
       if (mounted && res.isRunning) {
         _showSnack('端末サーバーを起動しました (${res.connectAddress})');
@@ -384,6 +391,15 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
               motdController: _mcMotdController,
               portController: _mcPortController,
               maxPlayersController: _mcMaxPlayersController,
+              selectedLoader: _mcLoader,
+              selectedMcVersion: _mcVersion,
+              selectedJavaVersion: _mcJavaVersion,
+              onSelectLoader: (l) => setState(() => _mcLoader = l),
+              onSelectMcVersion: (v) => setState(() {
+                _mcVersion = v;
+                _mcJavaVersion = recommendedJavaForMcVersion(v);
+              }),
+              onSelectJavaVersion: (jv) => setState(() => _mcJavaVersion = jv),
               busy: _busy,
               onStart: _startStandaloneMc,
               onStop: _stopStandaloneMc,
@@ -943,6 +959,12 @@ class _StandaloneMcPanel extends StatelessWidget {
     required this.motdController,
     required this.portController,
     required this.maxPlayersController,
+    required this.selectedLoader,
+    required this.selectedMcVersion,
+    required this.selectedJavaVersion,
+    required this.onSelectLoader,
+    required this.onSelectMcVersion,
+    required this.onSelectJavaVersion,
     required this.busy,
     required this.onStart,
     required this.onStop,
@@ -953,6 +975,12 @@ class _StandaloneMcPanel extends StatelessWidget {
   final TextEditingController motdController;
   final TextEditingController portController;
   final TextEditingController maxPlayersController;
+  final MinecraftModLoader selectedLoader;
+  final String selectedMcVersion;
+  final JavaRuntimeVersion selectedJavaVersion;
+  final ValueChanged<MinecraftModLoader> onSelectLoader;
+  final ValueChanged<String> onSelectMcVersion;
+  final ValueChanged<JavaRuntimeVersion> onSelectJavaVersion;
   final bool busy;
   final VoidCallback onStart;
   final VoidCallback onStop;
@@ -1050,6 +1078,72 @@ class _StandaloneMcPanel extends StatelessWidget {
                   ),
                 ],
               ),
+              if (isJava) ...[
+                const SizedBox(height: 10),
+                const Text(
+                  'MOD ローダー / 種別',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    MinecraftModLoader.vanilla,
+                    MinecraftModLoader.paper,
+                    MinecraftModLoader.forge,
+                    MinecraftModLoader.neoforge,
+                    MinecraftModLoader.fabric,
+                  ].map((loader) {
+                    return ChoiceChip(
+                      label: Text(
+                        loader.displayName,
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      selected: selectedLoader == loader,
+                      onSelected: state.isRunning
+                          ? null
+                          : (_) => onSelectLoader(loader),
+                      visualDensity: VisualDensity.compact,
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'MC バージョン / Java バージョン',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    ...const ['1.21.4', '1.21.1', '1.20.1', '1.12.2'].map((v) {
+                      return ChoiceChip(
+                        label: Text(v, style: const TextStyle(fontSize: 11.5)),
+                        selected: selectedMcVersion == v,
+                        onSelected: state.isRunning
+                            ? null
+                            : (_) => onSelectMcVersion(v),
+                        visualDensity: VisualDensity.compact,
+                      );
+                    }),
+                    ...JavaRuntimeVersion.values.map((jv) {
+                      return ChoiceChip(
+                        label: Text(
+                          jv.label,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: selectedJavaVersion == jv,
+                        onSelected: state.isRunning
+                            ? null
+                            : (_) => onSelectJavaVersion(jv),
+                        visualDensity: VisualDensity.compact,
+                      );
+                    }),
+                  ],
+                ),
+              ],
               if (state.error != null && state.error!.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(

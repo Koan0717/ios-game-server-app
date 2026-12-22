@@ -87,6 +87,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/v1/hosts/{id}", s.auth.Middleware(s.handleUpdateHost))
 	s.mux.HandleFunc("DELETE /api/v1/hosts/{id}", s.auth.Middleware(s.handleDeleteHost))
 	s.mux.HandleFunc("POST /api/v1/hosts/{id}/ping", s.auth.Middleware(s.handlePingHost))
+	s.mux.HandleFunc("GET /api/v1/host/system", s.auth.Middleware(s.handleHostSystemInfo))
 
 	// Templates (Public)
 	s.mux.HandleFunc("GET /api/v1/templates", s.handleListTemplates)

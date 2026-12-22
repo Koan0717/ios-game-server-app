@@ -15,6 +15,7 @@ const (
 	RuntimeDocker = "docker"
 	RuntimeMock   = "mock"
 	RuntimeRoom   = "room"
+	RuntimeNative = "native"
 )
 
 const (

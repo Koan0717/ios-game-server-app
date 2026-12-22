@@ -17,7 +17,7 @@ type Config struct {
 	Port              string
 	DataDir           string
 	JWTSecret         string
-	RuntimeMode       string // "auto" | "docker" | "mock"
+	RuntimeMode       string // "auto" | "docker" | "mock" | "native"
 	PublicHost        string
 	PublicScheme      string // "http" | "https"
 	TunnelPortMin     int
@@ -34,9 +34,9 @@ func Load() (*Config, error) {
 	dataDir := envOrDefault("DATA_DIR", "./data")
 	runtimeMode := strings.ToLower(envOrDefault("RUNTIME_MODE", "auto"))
 	switch runtimeMode {
-	case "auto", "docker", "mock":
+	case "auto", "docker", "mock", "native":
 	default:
-		return nil, fmt.Errorf("invalid RUNTIME_MODE %q: must be auto, docker, or mock", runtimeMode)
+		return nil, fmt.Errorf("invalid RUNTIME_MODE %q: must be auto, docker, mock, or native", runtimeMode)
 	}
 
 	publicHost := envOrDefault("PUBLIC_HOST", "127.0.0.1")

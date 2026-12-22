@@ -467,10 +467,10 @@ class DemoGameServerRepository implements GameServerRepository {
       id: 'minecraft-java',
       name: 'Minecraft Java',
       category: 'sandbox',
-      description: 'Paper / Vanilla / Mod対応の定番Java版マインクラフトサーバー。',
+      description: 'Paper / Vanilla / Forge / NeoForge / Fabric 対応のJava版サーバー（Java 8/11/17/21 切替）。',
       iconKey: 'minecraft',
       dockerImage: 'itzg/minecraft-server',
-      defaultTag: 'latest',
+      defaultTag: 'java21',
       defaultPort: 25565,
       protocol: 'tcp',
       minMemoryMb: 1024,
@@ -481,18 +481,54 @@ class DemoGameServerRepository implements GameServerRepository {
       configFields: [
         ConfigFieldSpec(
           key: 'TYPE',
-          label: 'サーバー種別',
+          label: 'サーバー種別 / MODローダー',
           type: 'select',
           defaultValue: 'PAPER',
-          options: ['VANILLA', 'PAPER', 'FABRIC', 'FORGE'],
-          description: '使用するMinecraftサーバー実装',
+          options: ['PAPER', 'VANILLA', 'FORGE', 'NEOFORGE', 'FABRIC', 'PURPUR', 'SPIGOT', 'QUILT'],
+          description: '使用するMinecraftサーバー実装またはMODローダー',
         ),
         ConfigFieldSpec(
           key: 'VERSION',
           label: 'バージョン',
           type: 'string',
           defaultValue: '1.21.4',
-          description: 'LATEST またはバージョン番号',
+          description: '1.21.4 / 1.20.1 / 1.12.2 / LATEST など',
+        ),
+        ConfigFieldSpec(
+          key: 'JAVA_VERSION',
+          label: 'Java バージョン',
+          type: 'select',
+          defaultValue: '21',
+          options: ['21', '17', '11', '8'],
+          description: 'Minecraft バージョンに合わせた JVM メジャーバージョン',
+        ),
+        ConfigFieldSpec(
+          key: 'MOD_LOADER_VERSION',
+          label: 'MODローダーバージョン (任意)',
+          type: 'string',
+          defaultValue: '',
+          description: 'Forge / NeoForge / Fabric の詳細バージョン',
+        ),
+        ConfigFieldSpec(
+          key: 'MODRINTH_PROJECTS',
+          label: 'Modrinth MOD (カンマ区切り)',
+          type: 'string',
+          defaultValue: '',
+          description: '自動導入する Modrinth プロジェクトスラッグ',
+        ),
+        ConfigFieldSpec(
+          key: 'MEMORY_MIN_MB',
+          label: '最小 RAM -Xms (MB)',
+          type: 'int',
+          defaultValue: '2048',
+          description: 'JVM 初期ヒープメモリ (MB)',
+        ),
+        ConfigFieldSpec(
+          key: 'USE_AIKAR_FLAGS',
+          label: 'Aikar G1GC 最適化',
+          type: 'bool',
+          defaultValue: 'true',
+          description: 'Minecraft 向け推奨 GC フラグを有効化',
         ),
         ConfigFieldSpec(
           key: 'difficulty',
@@ -510,7 +546,14 @@ class DemoGameServerRepository implements GameServerRepository {
           description: 'プレイヤー同士の攻撃を有効にする',
         ),
       ],
-      defaultEnv: {'EULA': 'TRUE', 'TYPE': 'PAPER', 'VERSION': '1.21.4'},
+      defaultEnv: {
+        'EULA': 'TRUE',
+        'TYPE': 'PAPER',
+        'VERSION': '1.21.4',
+        'JAVA_VERSION': '21',
+        'MEMORY_MIN_MB': '2048',
+        'USE_AIKAR_FLAGS': 'true',
+      },
       defaultProperties: {
         'difficulty': 'normal',
         'gamemode': 'survival',
@@ -1063,6 +1106,24 @@ class DemoGameServerRepository implements GameServerRepository {
         ? 'ws://$hostDisplay:$port/ws'
         : '$hostDisplay:$port';
 
+    final mergedEnv = <String, String>{
+      ...template.defaultEnv,
+      ...?request.envVars,
+    };
+    var resolvedTag =
+        (request.dockerTag != null && request.dockerTag!.isNotEmpty)
+            ? request.dockerTag!
+            : template.defaultTag;
+    if (template.id == 'minecraft-java') {
+      final jv = mergedEnv['JAVA_VERSION']?.trim() ?? '';
+      if (const {'8', '11', '17', '21'}.contains(jv) &&
+          (request.dockerTag == null ||
+              request.dockerTag!.isEmpty ||
+              request.dockerTag == 'latest')) {
+        resolvedTag = 'java$jv';
+      }
+    }
+
     final server = GameServer(
       id: id,
       name: request.name.trim(),
@@ -1079,9 +1140,7 @@ class DemoGameServerRepository implements GameServerRepository {
       dockerImage: (request.dockerImage != null && request.dockerImage!.isNotEmpty)
           ? request.dockerImage!
           : template.dockerImage,
-      dockerTag: (request.dockerTag != null && request.dockerTag!.isNotEmpty)
-          ? request.dockerTag!
-          : template.defaultTag,
+      dockerTag: resolvedTag,
       maxPlayers: request.maxPlayers,
       onlinePlayers: 0,
       memoryLimitMb: request.memoryLimitMb,
@@ -1093,10 +1152,7 @@ class DemoGameServerRepository implements GameServerRepository {
           ...template.defaultProperties,
           ...?request.properties,
         },
-        envVars: {
-          ...template.defaultEnv,
-          ...?request.envVars,
-        },
+        envVars: mergedEnv,
         volumeMounts: request.volumeMounts ?? const [],
         startupCommand: request.startupCommand ?? '',
         whitelistEnabled: false,

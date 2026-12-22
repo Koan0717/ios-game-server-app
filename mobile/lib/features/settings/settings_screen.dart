@@ -7,6 +7,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/services/demo_backend_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../dashboard/widgets/game_ui_helpers.dart';
+import '../windows_studio/windows_studio_screen.dart';
 
 /// App settings screen for profile, Demo/Live mode switching, default Auto-Sleep, and diagnostics.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -541,6 +542,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 20),
+
+          // Windows Server Studio Entry Card
+          Card(
+            child: ListTile(
+              leading: const Icon(
+                Icons.desktop_windows_rounded,
+                color: AppColors.primary,
+              ),
+              title: const Text(
+                'Windows サーバー構築スタジオを開く',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text(
+                'RAM / -Xms / -Xmx 割り当て・Forge/NeoForge start.bat 生成',
+                style: TextStyle(fontSize: 11.5),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const WindowsStudioScreen(),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
 
           // Logout Button
           OutlinedButton.icon(

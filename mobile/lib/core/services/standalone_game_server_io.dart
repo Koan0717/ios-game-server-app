@@ -44,12 +44,18 @@ class MinecraftJavaMiniServer {
   MinecraftJavaMiniServer({
     required this.motd,
     required this.maxPlayers,
+    this.mcVersion = '1.21.4',
+    this.modLoader = 'VANILLA',
+    this.javaVersion = '21',
     this.onLog,
     this.onStatsChanged,
   });
 
   String motd;
   int maxPlayers;
+  String mcVersion;
+  String modLoader;
+  String javaVersion;
   final void Function(String line)? onLog;
   final void Function(int pingCount, int activeConnections)? onStatsChanged;
 
@@ -225,8 +231,11 @@ class MinecraftJavaMiniServer {
             // Status Request -> Status Response JSON
             _pingCount += 1;
             onStatsChanged?.call(_pingCount, _activeConnections);
+            final versionLabel = modLoader.toUpperCase() == 'VANILLA'
+                ? '$mcVersion (GameForge)'
+                : '$mcVersion $modLoader • Java $javaVersion';
             final statusJson = jsonEncode({
-              'version': {'name': '1.21.4 (GameForge)', 'protocol': 769},
+              'version': {'name': versionLabel, 'protocol': 769},
               'players': {
                 'max': maxPlayers,
                 'online': 0,
@@ -403,6 +412,9 @@ class StandaloneGameServer {
     required String motd,
     required int port,
     int maxPlayers = 10,
+    String mcVersion = '1.21.4',
+    String modLoader = 'VANILLA',
+    String javaVersion = '21',
   }) async {
     await stop();
     if (engineType == StandaloneEngineType.lanRoom) {
@@ -429,6 +441,9 @@ class StandaloneGameServer {
         port: port,
         protocol: protocol,
         maxPlayers: maxPlayers,
+        mcVersion: mcVersion,
+        modLoader: modLoader,
+        javaVersion: javaVersion,
         pingCount: 0,
         activeConnections: 0,
         logs: const [],
@@ -439,6 +454,9 @@ class StandaloneGameServer {
         final server = MinecraftJavaMiniServer(
           motd: motd,
           maxPlayers: maxPlayers,
+          mcVersion: mcVersion,
+          modLoader: modLoader,
+          javaVersion: javaVersion,
           onLog: _appendLog,
           onStatsChanged: (pings, conns) {
             _state = _state.copyWith(
