@@ -13,6 +13,7 @@ import '../server_detail/widgets/qr_share_dialog.dart';
 import 'widgets/device_console_panel.dart';
 import 'widgets/device_telemetry_card.dart';
 import 'widgets/external_access_panel.dart';
+import 'package:gameforge_app/core/utils/ascii_input.dart';
 
 /// On-device local LAN game room server manager (real HTTP+WS server on IO platforms).
 class LanRoomScreen extends ConsumerStatefulWidget {
@@ -1066,6 +1067,7 @@ class _StandaloneMcPanel extends StatelessWidget {
                       controller: portController,
                       enabled: !state.isRunning && state.isSupported,
                       keyboardType: TextInputType.number,
+                      inputFormatters: AsciiInput.digits,
                       decoration: InputDecoration(
                         labelText: isJava ? 'TCP ポート' : 'UDP ポート',
                         isDense: true,
@@ -1078,6 +1080,7 @@ class _StandaloneMcPanel extends StatelessWidget {
                       controller: maxPlayersController,
                       enabled: !state.isRunning && state.isSupported,
                       keyboardType: TextInputType.number,
+                      inputFormatters: AsciiInput.digits,
                       decoration: const InputDecoration(
                         labelText: '最大プレイヤー数',
                         isDense: true,

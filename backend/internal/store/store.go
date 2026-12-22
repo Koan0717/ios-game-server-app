@@ -32,11 +32,56 @@ var (
 )
 
 type persistedState struct {
-	Users          map[string]models.User             `json:"users"`
-	Hosts          map[string]models.HostNode         `json:"hosts"`
-	Servers        map[string]models.GameServer       `json:"servers"`
-	Backups        map[string][]models.BackupRecord   `json:"backups"`
-	CloudInstances map[string]models.CloudVpsInstance `json:"cloudInstances"`
+	Users   map[string]models.User           `json:"-"`
+	Hosts   map[string]models.HostNode       `json:"hosts"`
+	Servers map[string]models.GameServer     `json:"servers"`
+	Backups map[string][]models.BackupRecord `json:"backups"`
+}
+
+// diskUser is the on-disk form of a user. models.User hides PasswordHash from
+// API responses (json:"-"), so the hash is persisted through this separate type.
+type diskUser struct {
+	ID           string    `json:"id"`
+	Email        string    `json:"email"`
+	DisplayName  string    `json:"displayName"`
+	PasswordHash string    `json:"passwordHash"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+// diskState is the full state.json layout.
+type diskState struct {
+	Users   map[string]diskUser              `json:"users"`
+	Hosts   map[string]models.HostNode       `json:"hosts"`
+	Servers map[string]models.GameServer     `json:"servers"`
+	Backups map[string][]models.BackupRecord `json:"backups"`
+}
+
+func toDiskUsers(in map[string]models.User) map[string]diskUser {
+	out := make(map[string]diskUser, len(in))
+	for id, u := range in {
+		out[id] = diskUser{
+			ID:           u.ID,
+			Email:        u.Email,
+			DisplayName:  u.DisplayName,
+			PasswordHash: u.PasswordHash,
+			CreatedAt:    u.CreatedAt,
+		}
+	}
+	return out
+}
+
+func fromDiskUsers(in map[string]diskUser) map[string]models.User {
+	out := make(map[string]models.User, len(in))
+	for id, d := range in {
+		out[id] = models.User{
+			ID:           d.ID,
+			Email:        d.Email,
+			DisplayName:  d.DisplayName,
+			PasswordHash: d.PasswordHash,
+			CreatedAt:    d.CreatedAt,
+		}
+	}
+	return out
 }
 
 // Store is a thread-safe JSON-backed repository persisted atomically via tmp+rename.
@@ -73,9 +118,14 @@ func Open(opts Options) (*Store, error) {
 	}
 
 	if raw, err := os.ReadFile(s.filePath); err == nil && len(raw) > 0 {
-		if err := json.Unmarshal(raw, &s.state); err != nil {
+		var d diskState
+		if err := json.Unmarshal(raw, &d); err != nil {
 			return nil, fmt.Errorf("decode %s: %w", s.filePath, err)
 		}
+		s.state.Users = fromDiskUsers(d.Users)
+		s.state.Hosts = d.Hosts
+		s.state.Servers = d.Servers
+		s.state.Backups = d.Backups
 		if s.state.Users == nil {
 			s.state.Users = make(map[string]models.User)
 		}
@@ -96,8 +146,10 @@ func Open(opts Options) (*Store, error) {
 	}
 
 	changed := false
-	// Ensure demo user exists
-	if _, exists := s.findUserByEmailLocked(DemoEmail); !exists {
+	// Ensure demo user exists with a usable password hash. A demo user loaded from
+	// a state.json written before password hashes were persisted has an empty hash
+	// and is repaired here.
+	if u, exists := s.findUserByEmailLocked(DemoEmail); !exists {
 		hash, err := bcrypt.GenerateFromPassword([]byte(DemoPass), bcrypt.DefaultCost)
 		if err != nil {
 			return nil, fmt.Errorf("hash demo password: %w", err)
@@ -110,6 +162,14 @@ func Open(opts Options) (*Store, error) {
 			PasswordHash: string(hash),
 			CreatedAt:    time.Now().UTC(),
 		}
+		changed = true
+	} else if u.PasswordHash == "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(DemoPass), bcrypt.DefaultCost)
+		if err != nil {
+			return nil, fmt.Errorf("hash demo password: %w", err)
+		}
+		u.PasswordHash = string(hash)
+		s.state.Users[u.ID] = u
 		changed = true
 	}
 
@@ -630,7 +690,12 @@ func (s *Store) DeleteCloudInstance(id string) error {
 }
 
 func (s *Store) persistLocked() error {
-	data, err := json.MarshalIndent(s.state, "", "  ")
+	data, err := json.MarshalIndent(diskState{
+		Users:   toDiskUsers(s.state.Users),
+		Hosts:   s.state.Hosts,
+		Servers: s.state.Servers,
+		Backups: s.state.Backups,
+	}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal state: %w", err)
 	}

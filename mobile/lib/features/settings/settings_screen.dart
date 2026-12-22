@@ -8,6 +8,7 @@ import '../../core/services/demo_backend_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../dashboard/widgets/game_ui_helpers.dart';
 import '../windows_studio/windows_studio_screen.dart';
+import 'package:gameforge_app/core/utils/ascii_input.dart';
 
 /// App settings screen for profile, Demo/Live mode switching, default Auto-Sleep, and diagnostics.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -70,10 +71,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           content: TextField(
             controller: controller,
             keyboardType: TextInputType.url,
+            inputFormatters: AsciiInput.url,
             autocorrect: false,
             decoration: const InputDecoration(
               labelText: 'Base URL',
               hintText: 'http://192.168.1.50:8080',
+              helperText: '半角英数字で入力してください',
             ),
           ),
           actions: [

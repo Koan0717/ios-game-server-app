@@ -10,6 +10,7 @@ import '../../core/models/minecraft_presets.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/services/windows_host_service.dart';
 import '../../core/theme/app_theme.dart';
+import 'package:gameforge_app/core/utils/ascii_input.dart';
 
 /// Windows Desktop Server Studio — hardware/Java detection, RAM/CPU allocation,
 /// Forge/NeoForge/Fabric/Paper workspace generation (`start.bat`, `user_jvm_args.txt`),
@@ -509,6 +510,7 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
                         child: TextField(
                           controller: _portController,
                           keyboardType: TextInputType.number,
+                          inputFormatters: AsciiInput.digits,
                           onChanged: (_) => _applyTextToConfig(),
                           decoration: const InputDecoration(labelText: 'ポート番号', isDense: true),
                         ),
@@ -518,6 +520,7 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
                         child: TextField(
                           controller: _maxPlayersController,
                           keyboardType: TextInputType.number,
+                          inputFormatters: AsciiInput.digits,
                           onChanged: (_) => _applyTextToConfig(),
                           decoration: const InputDecoration(labelText: '最大プレイヤー数', isDense: true),
                         ),

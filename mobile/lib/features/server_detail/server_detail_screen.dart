@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/command_failure.dart';
 import '../lan_room/lan_room_screen.dart';
 import 'widgets/metrics_chart.dart';
 import 'widgets/qr_share_dialog.dart';
@@ -387,7 +388,11 @@ class _OverviewTabState extends ConsumerState<_OverviewTab> {
       }
     } catch (e) {
       if (mounted) {
-        _showSnackBar(context, 'コマンド実行に失敗しました: $e', isError: true);
+        _showSnackBar(
+          context,
+          'コマンド実行に失敗しました: ${describeCommandFailure(e)}',
+          isError: true,
+        );
       }
     } finally {
       if (mounted) {
@@ -1333,7 +1338,22 @@ class _ConsoleTabState extends ConsumerState<_ConsoleTab> {
       ref.invalidate(serverMetricsProvider(widget.serverId));
     } catch (e) {
       if (mounted) {
-        _showSnackBar(context, 'コマンド送信エラー: $e', isError: true);
+        // Keep the failure in the console (the command echo and the reason) and
+        // give the typed command back so it can be retried.
+        setState(() {
+          _mergeEntries([commandFailureEntry(raw, e)]);
+          if (overrideCommand == null && _cmdController.text.isEmpty) {
+            _cmdController.value = TextEditingValue(
+              text: raw,
+              selection: TextSelection.collapsed(offset: raw.length),
+            );
+          }
+        });
+        _showSnackBar(
+          context,
+          'コマンド送信エラー: ${describeCommandFailure(e)}',
+          isError: true,
+        );
       }
     } finally {
       if (mounted) {

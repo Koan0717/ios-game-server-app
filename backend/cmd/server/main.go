@@ -43,6 +43,10 @@ func main() {
 		log.Fatalf("open store: %v", err)
 	}
 
+	if n := runtime.RestoreServers(context.Background(), st, mgr); n > 0 {
+		log.Printf("restored runtime state for %d server(s)", n)
+	}
+
 	authSvc := auth.NewService(cfg.JWTSecret)
 	mon := monitor.New(st, mgr, monitor.DefaultInterval)
 	mon.Start()

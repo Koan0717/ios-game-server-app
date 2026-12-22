@@ -273,7 +273,7 @@ Array fields are always returned as `[]` (never `null`), and map fields as `{}`.
 | `GET` | `/api/v1/servers/{id}/logs` | Bearer | Query `?tail=100` -> `200`: `{logs: ConsoleLogEntry[]}` |
 | `POST` | `/api/v1/servers/{id}/command` | Bearer | Body: `{command}` -> `200`: `{output, timestamp}` |
 | `GET` | `/api/v1/servers/{id}/config` | Bearer | `200`: `{config: ServerConfig}` |
-| `PUT` | `/api/v1/servers/{id}/config` | Bearer | Body: `ServerConfig` -> `200`: `{config, server}` |
+| `PUT` | `/api/v1/servers/{id}/config` | Bearer | Body: partial `ServerConfig` -> `200`: `{config, server}`. Only fields present in the body are updated; omitted (or `null`) fields keep their current value. A present field replaces the stored value as a whole (`properties`, `envVars`, `volumeMounts`, `whitelist` are replaced, not merged; send `{}`/`[]`/`""`/`false` to clear). `autoSleep` is updated per sub-field. |
 | `GET` | `/api/v1/servers/{id}/backups` | Bearer | `200`: `{backups: BackupRecord[]}` |
 | `POST` | `/api/v1/servers/{id}/backups` | Bearer | Body: `{label?}` -> `201`: `{backup}` |
 | `POST` | `/api/v1/servers/{id}/backups/{backupId}/restore` | Bearer | `200`: `{server, message}` |

@@ -1,10 +1,13 @@
 package dev.koan0717.gameforge_app
 
 import android.app.Activity
+import android.Manifest
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -23,6 +26,9 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "dev.koan0717.gameforge/android_server"
         private const val FILES_CHANNEL = "dev.koan0717.gameforge/files"
         private const val REQUEST_PICK_FILE = 4107
+        private const val REQUEST_POST_NOTIFICATIONS = 4108
+        private const val PREFS = "gameforge_prefs"
+        private const val PREF_NOTIF_REQUESTED = "notification_permission_requested"
         private const val MAX_PICK_BYTES = 50L * 1024L * 1024L
         private val SHARED_CATEGORIES = listOf(
             "mods", "resourcepacks", "datapacks", "behavior_packs", "resource_packs", "worlds"
@@ -33,6 +39,7 @@ class MainActivity : FlutterActivity() {
     private var lastCpuIdle: Long = 0L
     private var keepAwakeEnabled: Boolean = false
     private var pendingFilePickerResult: MethodChannel.Result? = null
+    private var pendingNotificationResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -83,6 +90,52 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getDeviceInfo" -> {
                         result.success(readDeviceInfo())
+                    }
+                    "getNotificationPermission" -> {
+                        result.success(notificationPermissionStatus())
+                    }
+                    "requestNotificationPermission" -> {
+                        if (notificationPermissionStatus() != "denied") {
+                            // granted / permanentlyDenied / blocked: nothing to prompt for.
+                            result.success(notificationPermissionStatus())
+                        } else if (pendingNotificationResult != null) {
+                            result.error("REQUEST_BUSY", "通知権限の確認は既に表示中です", null)
+                        } else {
+                            pendingNotificationResult = result
+                            getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                                .edit().putBoolean(PREF_NOTIF_REQUESTED, true).apply()
+                            try {
+                                requestPermissions(
+                                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                    REQUEST_POST_NOTIFICATIONS,
+                                )
+                            } catch (e: Throwable) {
+                                pendingNotificationResult = null
+                                result.error("PERMISSION_ERROR", e.message, null)
+                            }
+                        }
+                    }
+                    "openNotificationSettings" -> {
+                        try {
+                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Throwable) {
+                            try {
+                                startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.parse("package:$packageName")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                                result.success(true)
+                            } catch (e: Throwable) {
+                                result.error("SETTINGS_ERROR", e.message, null)
+                            }
+                        }
                     }
                     "setKeepAwake" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: false
@@ -171,6 +224,42 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * "granted"           notifications can be shown
+     * "denied"            POST_NOTIFICATIONS can still be requested via the system dialog
+     * "permanentlyDenied" denied and the system will no longer show the dialog (open settings)
+     * "blocked"           API < 33: notifications disabled in system settings (open settings)
+     */
+    private fun notificationPermissionStatus(): String {
+        val enabled = (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+            .areNotificationsEnabled()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return if (enabled) "granted" else "blocked"
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return if (enabled) "granted" else "blocked"
+        }
+        val requested = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(PREF_NOTIF_REQUESTED, false)
+        return if (!requested || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            "denied"
+        } else {
+            "permanentlyDenied"
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_POST_NOTIFICATIONS) return
+        val callback = pendingNotificationResult ?: return
+        pendingNotificationResult = null
+        callback.success(notificationPermissionStatus())
     }
 
     private fun readDeviceInfo(): Map<String, Any?> {

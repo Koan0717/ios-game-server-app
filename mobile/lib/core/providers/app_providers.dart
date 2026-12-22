@@ -606,8 +606,9 @@ class LocalLanServerNotifier extends Notifier<LanRoomState> {
     );
     state = next;
     if (next.isRunning) {
+      // Asks for POST_NOTIFICATIONS first so the foreground notification is visible.
       unawaited(
-        AndroidBackgroundBridge.startForegroundService(
+        AndroidBackgroundBridge.startForegroundServiceWithPermission(
           title: 'GameForge LANルーム稼働中',
           text: '${next.serverName} (${next.hostAddress} / コード: ${next.roomCode})',
         ),
@@ -745,7 +746,7 @@ class StandaloneGameServerNotifier extends Notifier<StandaloneServerState> {
     if (next.isRunning) {
       final proto = next.protocol.toUpperCase();
       unawaited(
-        AndroidBackgroundBridge.startForegroundService(
+        AndroidBackgroundBridge.startForegroundServiceWithPermission(
           title: 'GameForge 端末サーバー稼働中',
           text: '${next.serverName} (${next.connectAddress} / $proto)',
         ),

@@ -7,6 +7,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/services/demo_backend_service.dart';
 import '../../core/services/game_server_repository.dart';
 import '../../core/theme/app_theme.dart';
+import 'package:gameforge_app/core/utils/ascii_input.dart';
 
 /// Authentication screen with one-tap demo mode launch and live backend login/register.
 class AuthScreen extends ConsumerStatefulWidget {
@@ -404,6 +405,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 controller: _baseUrlController,
                 enabled: !busy,
                 keyboardType: TextInputType.url,
+                inputFormatters: AsciiInput.url,
                 autocorrect: false,
                 decoration: const InputDecoration(
                   labelText: 'ホスト バックエンドURL',

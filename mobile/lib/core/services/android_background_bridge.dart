@@ -189,6 +189,41 @@ class DeviceServerCapabilities {
   }
 }
 
+/// Android notification permission state (POST_NOTIFICATIONS, API 33+).
+enum NotificationPermission {
+  /// Notifications can be shown (or not applicable on this platform).
+  granted,
+
+  /// Not granted yet; the system dialog can still be shown.
+  denied,
+
+  /// Denied and the system dialog will not appear again: send the user to settings.
+  permanentlyDenied,
+
+  /// Disabled in system settings (e.g. API < 33 or channel-wide off).
+  blocked;
+
+  static NotificationPermission parse(String? raw) {
+    switch (raw) {
+      case 'denied':
+        return NotificationPermission.denied;
+      case 'permanentlyDenied':
+        return NotificationPermission.permanentlyDenied;
+      case 'blocked':
+        return NotificationPermission.blocked;
+      default:
+        return NotificationPermission.granted;
+    }
+  }
+
+  bool get isGranted => this == NotificationPermission.granted;
+
+  /// True when only the system settings screen can fix it.
+  bool get needsSettings =>
+      this == NotificationPermission.permanentlyDenied ||
+      this == NotificationPermission.blocked;
+}
+
 /// Safe bridge to the native Android & iOS device server / telemetry channel.
 class AndroidBackgroundBridge {
   static const MethodChannel _channel = MethodChannel(
@@ -238,6 +273,18 @@ class AndroidBackgroundBridge {
     }
   }
 
+  /// Requests the notification permission (if it can still be asked for) and
+  /// then starts the foreground service. The service is started even when the
+  /// permission is refused (the server keeps running; only the notification is
+  /// hidden), so callers should not block server start on this.
+  static Future<bool> startForegroundServiceWithPermission({
+    required String title,
+    required String text,
+  }) async {
+    await requestNotificationPermission();
+    return startForegroundService(title: title, text: text);
+  }
+
   static Future<void> updateNotification({
     required String title,
     required String text,
@@ -282,6 +329,48 @@ class AndroidBackgroundBridge {
       final ok = await _channel.invokeMethod<bool>(
         'openBatteryOptimizationSettings',
       );
+      return ok == true;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<NotificationPermission> getNotificationPermission() async {
+    if (!_isAndroidNative) return NotificationPermission.granted;
+    try {
+      final raw = await _channel.invokeMethod<String>(
+        'getNotificationPermission',
+      );
+      return NotificationPermission.parse(raw);
+    } on MissingPluginException {
+      return NotificationPermission.granted;
+    } catch (_) {
+      return NotificationPermission.granted;
+    }
+  }
+
+  /// Shows the system permission dialog when it can still be shown and returns
+  /// the resulting state. Never throws.
+  static Future<NotificationPermission> requestNotificationPermission() async {
+    if (!_isAndroidNative) return NotificationPermission.granted;
+    try {
+      final raw = await _channel.invokeMethod<String>(
+        'requestNotificationPermission',
+      );
+      return NotificationPermission.parse(raw);
+    } on MissingPluginException {
+      return NotificationPermission.granted;
+    } catch (_) {
+      return getNotificationPermission();
+    }
+  }
+
+  static Future<bool> openNotificationSettings() async {
+    if (!_isAndroidNative) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('openNotificationSettings');
       return ok == true;
     } on MissingPluginException {
       return false;
