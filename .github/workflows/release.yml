@@ -1,0 +1,243 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android Release APKs
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      signed: ${{ steps.signing.outputs.signed }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved tag: ${TAG}"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+
+      - name: Configure Android release signing (if secrets are set)
+        id: signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > mobile/android/app/upload-keystore.jks
+            cat > mobile/android/key.properties <<EOF
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          storeFile=upload-keystore.jks
+          EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore configured."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No Android release keystore secrets configured; falling back to debug signing."
+          fi
+
+      - name: Analyze, test, and build Android APKs
+        working-directory: mobile
+        shell: bash
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build apk --release
+          flutter build apk --release --split-per-abi
+
+      - name: Package Android release assets
+        shell: bash
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p release-assets
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk "release-assets/GameForge-${TAG}-android-universal.apk"
+          cp mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release-assets/GameForge-${TAG}-android-arm64-v8a.apk"
+          cd release-assets
+          sha256sum *.apk > SHA256SUMS-android.txt
+          cat SHA256SUMS-android.txt
+
+      - name: Clean up temporary keystore files
+        if: always()
+        shell: bash
+        run: rm -f mobile/android/app/upload-keystore.jks mobile/android/key.properties
+
+      - name: Upload Android release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-android
+          path: release-assets/
+          retention-days: 7
+
+  build-windows:
+    name: Build Windows x64 Bundle
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "Resolved tag: $tag"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+
+      - name: Build and package Windows x64 bundle
+        shell: pwsh
+        run: ./scripts/build-windows.ps1
+
+      - name: Package Windows release assets
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $zipName = "GameForge-$tag-windows-x64.zip"
+          Copy-Item "dist/gameforge-windows-x64.zip" "release-assets/$zipName"
+          $hash = (Get-FileHash "release-assets/$zipName" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Out-File -Encoding utf8NoBOM -NoNewline "release-assets/SHA256SUMS-windows.txt"
+          "`n" | Add-Content -NoNewline "release-assets/SHA256SUMS-windows.txt"
+          Get-Content "release-assets/SHA256SUMS-windows.txt"
+
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-windows
+          path: release-assets/
+          retention-days: 7
+
+  verify-ios-release:
+    name: Verify iOS Release & Privacy Manifest
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+
+      - name: Build iOS release (no codesign) and verify PrivacyInfo.xcprivacy
+        working-directory: mobile
+        shell: bash
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+          test -f build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy
+          echo "Verified PrivacyInfo.xcprivacy is bundled in Runner.app."
+          ls -la build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy
+
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-android, build-windows, verify-ios-release]
+    steps:
+      - name: Download Android assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets-android
+          path: dist-release
+
+      - name: Download Windows assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets-windows
+          path: dist-release
+
+      - name: Merge SHA256 checksums
+        shell: bash
+        run: |
+          cd dist-release
+          cat SHA256SUMS-android.txt SHA256SUMS-windows.txt > SHA256SUMS.txt
+          rm -f SHA256SUMS-android.txt SHA256SUMS-windows.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build-android.outputs.tag }}
+          name: GameForge ${{ needs.build-android.outputs.tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## GameForge ${{ needs.build-android.outputs.tag }} 配布ファイル
+
+            ### Android（APK 直接ダウンロード）
+            - **`GameForge-${{ needs.build-android.outputs.tag }}-android-arm64-v8a.apk`**（推奨・通常の実機向け・軽量版）
+            - **`GameForge-${{ needs.build-android.outputs.tag }}-android-universal.apk`**（全 ABI 対応版）
+            - **インストール手順**: Android 端末で `.apk` をダウンロードして開き、初回のみ「この提供元のアプリを許可」をオンにしてインストールしてください。
+            - **署名ステータス**: ${{ needs.build-android.outputs.signed == 'true' && 'リリース署名済み (Production Keystore)' || 'テスト署名 (Debug Keystore / GitHub Secrets 未設定時の自動フォールバック)' }}
+
+            ### Windows（専用デスクトップ版・x64）
+            - **`GameForge-${{ needs.build-android.outputs.tag }}-windows-x64.zip`**
+            - **起動手順**: ZIP を任意のフォルダに展開し、`GameForge-Start.bat` または `gameforge_app.exe` を実行してください（Go ネイティブランタイム同梱）。
+
+            ### iOS（App Store / TestFlight 向け検証済み）
+            - 本リリースのビルド検証で iOS リリースビルド（`--no-codesign`）および `Runner.app/PrivacyInfo.xcprivacy` 同梱を確認済みです。
+            - iOS は今後 App Store / TestFlight から配布予定です。詳細はリポジトリ内の `docs/appstore-and-release-guide.md` を参照してください。
+
+            ### 検証用ハッシュ
+            - ダウンロードしたファイルの整合性は `SHA256SUMS.txt` で確認できます。
+          files: |
+            dist-release/GameForge-${{ needs.build-android.outputs.tag }}-android-arm64-v8a.apk
+            dist-release/GameForge-${{ needs.build-android.outputs.tag }}-android-universal.apk
+            dist-release/GameForge-${{ needs.build-android.outputs.tag }}-windows-x64.zip
+            dist-release/SHA256SUMS.txt

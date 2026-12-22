@@ -1,0 +1,140 @@
+name: iOS App Store / TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Build number override (leave empty to use pubspec.yaml)'
+        required: false
+        default: ''
+        type: string
+      upload:
+        description: 'Upload IPA to TestFlight / App Store Connect'
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  build-and-upload-ios:
+    name: Build & Upload iOS IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required Apple / App Store Connect secrets
+        id: check_secrets
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          MISSING=()
+          for VAR in APPLE_TEAM_ID IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD IOS_PROVISION_PROFILE_BASE64 ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8_BASE64; do
+            if [ -z "${!VAR}" ]; then
+              MISSING+=("$VAR")
+            fi
+          done
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Missing Apple signing / App Store Connect secrets: ${MISSING[*]}"
+            echo "### iOS App Store / TestFlight ワークフローは未設定です" >> "$GITHUB_STEP_SUMMARY"
+            echo "以下の GitHub Secrets を設定してから再実行してください（手順は \`docs/appstore-and-release-guide.md\` を参照）。" >> "$GITHUB_STEP_SUMMARY"
+            for M in "${MISSING[@]}"; do
+              echo "- \`$M\`" >> "$GITHUB_STEP_SUMMARY"
+            done
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "All required Apple signing / App Store Connect secrets are present."
+          fi
+
+      - name: Set up Flutter
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+
+      - name: Install Apple certificate, provisioning profile, and ASC API key
+        if: steps.check_secrets.outputs.configured == 'true'
+        id: apple_setup
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          CERT_PATH="$RUNNER_TEMP/dist.p12"
+          PROFILE_PATH="$RUNNER_TEMP/app.mobileprovision"
+
+          echo "$IOS_DIST_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
+          echo "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" /dev/stdin <<< "$(security cms -D -i "$PROFILE_PATH")")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print Name" /dev/stdin <<< "$(security cms -D -i "$PROFILE_PATH")")
+          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+
+          sed -e "s|__APPLE_TEAM_ID__|${APPLE_TEAM_ID}|g" \
+              -e "s|__PROVISIONING_PROFILE_NAME__|${PROFILE_NAME}|g" \
+              mobile/ios/ExportOptions.plist.template > "$RUNNER_TEMP/ExportOptions.plist"
+
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_API_KEY_ID}.p8"
+
+          echo "export_options=$RUNNER_TEMP/ExportOptions.plist" >> "$GITHUB_OUTPUT"
+          echo "keychain_path=$KEYCHAIN_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed IPA
+        if: steps.check_secrets.outputs.configured == 'true'
+        working-directory: mobile
+        shell: bash
+        run: |
+          flutter pub get
+          BUILD_ARGS=(--release --export-options-plist="${{ steps.apple_setup.outputs.export_options }}")
+          if [ -n "${{ inputs.build_number }}" ]; then
+            BUILD_ARGS+=(--build-number="${{ inputs.build_number }}")
+          fi
+          flutter build ipa "${BUILD_ARGS[@]}"
+          ls -lh build/ios/ipa/
+
+      - name: Upload IPA to TestFlight / App Store Connect
+        if: steps.check_secrets.outputs.configured == 'true' && inputs.upload
+        shell: bash
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: |
+          IPA_FILE=$(ls mobile/build/ios/ipa/*.ipa | head -n 1)
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_FILE" \
+            --apiKey "$ASC_API_KEY_ID" \
+            --apiIssuer "$ASC_API_ISSUER_ID"
+
+      - name: Clean up temporary signing files
+        if: always() && steps.check_secrets.outputs.configured == 'true'
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/app.mobileprovision" "$RUNNER_TEMP/ExportOptions.plist"
+          rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_"*.p8
+          if [ -n "${{ steps.apple_setup.outputs.keychain_path }}" ]; then
+            security delete-keychain "${{ steps.apple_setup.outputs.keychain_path }}" || true
+          fi

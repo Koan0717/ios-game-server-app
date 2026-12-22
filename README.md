@@ -1,6 +1,19 @@
 # GameForge
 
-iOS・Android・Web 対応のクロスプラットフォーム **ゲームサーバー管理アプリ（Flutter）** と、Docker / モック / LAN ルームを統合制御する **Go 1.24 コントロールプレーン** のモノレポです。
+iOS・Android・Windows・Web 対応のクロスプラットフォーム **ゲームサーバー管理アプリ（Flutter）** と、Docker / モック / LAN ルーム / ネイティブ実行を統合制御する **Go 1.24 コントロールプレーン** のモノレポです。
+
+## ダウンロード（Android / Windows / iOS）
+
+最新のビルド済みファイルは [GitHub Releases](https://github.com/Koan0717/ios-game-server-app/releases/latest) からダウンロードできます。
+
+| プラットフォーム | 配布形式 | 入手・導入方法 |
+| --- | --- | --- |
+| **Android** | APK（`arm64-v8a` / `universal`） | [Releases 最新版](https://github.com/Koan0717/ios-game-server-app/releases/latest) から `.apk` をダウンロードしてインストール（通常の実機は `arm64-v8a` 推奨） |
+| **Windows (x64)** | ZIP（Go ネイティブ同梱） | [Releases 最新版](https://github.com/Koan0717/ios-game-server-app/releases/latest) から `.zip` を展開し、`GameForge-Start.bat` または `gameforge_app.exe` を起動 |
+| **iOS** | App Store / TestFlight（公開準備中） | `PrivacyInfo.xcprivacy`・RGB アイコン・出力コンプライアンス対応済み。今後 TestFlight / App Store から配布予定 |
+
+- 詳細なインストール・Android 本番署名キー設定・iOS App Store 提出手順は [docs/appstore-and-release-guide.md](docs/appstore-and-release-guide.md) を参照してください。
+- ダウンロードファイルの整合性はリリース添付の `SHA256SUMS.txt` で確認できます。
 
 ---
 

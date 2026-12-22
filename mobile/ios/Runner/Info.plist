@@ -8,6 +8,8 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>GameForge</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ローカルネットワーク上のゲームサーバーの検出・接続およびLANルームの作成・参加のために使用します。</string>
 	<key>NSBonjourServices</key>
