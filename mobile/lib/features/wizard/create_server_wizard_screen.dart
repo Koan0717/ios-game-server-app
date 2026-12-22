@@ -10,6 +10,7 @@ import '../../core/services/game_server_repository.dart';
 import '../../core/theme/app_theme.dart';
 import '../dashboard/widgets/game_ui_helpers.dart';
 import '../server_detail/server_detail_screen.dart';
+import 'package:gameforge_app/core/utils/ascii_input.dart';
 
 class _EnvRow {
   _EnvRow({String key = '', String value = ''})
@@ -676,6 +677,7 @@ class _CreateServerWizardScreenState
                   TextFormField(
                     controller: _portController,
                     keyboardType: TextInputType.number,
+                    inputFormatters: AsciiInput.digits,
                     decoration: InputDecoration(
                       labelText: 'ポート番号 (${template.protocol.toUpperCase()})',
                       hintText: template.defaultPort.toString(),
@@ -1510,6 +1512,7 @@ class _CreateServerWizardScreenState
             keyboardType: field.type == 'int'
                 ? TextInputType.number
                 : TextInputType.text,
+            inputFormatters: field.type == 'int' ? AsciiInput.digits : null,
             decoration: InputDecoration(
               labelText: field.label,
               helperText: field.description.isNotEmpty
