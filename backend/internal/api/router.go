@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/koan0717/ios-game-server-app/backend/internal/auth"
+	"github.com/koan0717/ios-game-server-app/backend/internal/cloudvps"
 	"github.com/koan0717/ios-game-server-app/backend/internal/config"
 	"github.com/koan0717/ios-game-server-app/backend/internal/models"
 	"github.com/koan0717/ios-game-server-app/backend/internal/monitor"
@@ -17,26 +18,28 @@ import (
 
 // Server wires all HTTP and WebSocket routes for GameForge.
 type Server struct {
-	cfg     *config.Config
-	store   *store.Store
-	auth    *auth.Service
-	mgr     *runtime.Manager
-	monitor *monitor.Monitor
-	relay   *tunnel.Relay
-	mux     *http.ServeMux
-	handler http.Handler
+	cfg         *config.Config
+	store       *store.Store
+	auth        *auth.Service
+	mgr         *runtime.Manager
+	monitor     *monitor.Monitor
+	relay       *tunnel.Relay
+	vpsProvider cloudvps.Provider
+	mux         *http.ServeMux
+	handler     http.Handler
 }
 
 // NewServer constructs an API Server and registers every route on Go 1.22+ ServeMux.
 func NewServer(cfg *config.Config, st *store.Store, authSvc *auth.Service, mgr *runtime.Manager, mon *monitor.Monitor) *Server {
 	s := &Server{
-		cfg:     cfg,
-		store:   st,
-		auth:    authSvc,
-		mgr:     mgr,
-		monitor: mon,
-		relay:   tunnel.NewRelay(cfg.PublicHost, cfg.Port, cfg.PublicScheme, cfg.TunnelPortMin, cfg.TunnelPortMax),
-		mux:     http.NewServeMux(),
+		cfg:         cfg,
+		store:       st,
+		auth:        authSvc,
+		mgr:         mgr,
+		monitor:     mon,
+		relay:       tunnel.NewRelay(cfg.PublicHost, cfg.Port, cfg.PublicScheme, cfg.TunnelPortMin, cfg.TunnelPortMax),
+		vpsProvider: cloudvps.NewProvider(cfg.VPSProvider, cfg.VPSAPIKey),
+		mux:         http.NewServeMux(),
 	}
 
 	// Keep store synchronized when mock console runs `stop` or `whitelist` commands.
@@ -122,6 +125,17 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/servers/{id}/content/upload", s.auth.Middleware(s.handleUploadContent))
 	s.mux.HandleFunc("POST /api/v1/servers/{id}/content/{itemId}/toggle", s.auth.Middleware(s.handleToggleContent))
 	s.mux.HandleFunc("DELETE /api/v1/servers/{id}/content/{itemId}", s.auth.Middleware(s.handleDeleteContent))
+
+	// Cloud VPS Brokerage (Method A: 1-to-1 dedicated VPS per contract).
+	// Unreleased paid feature: routes exist only when CLOUD_VPS_ENABLED=true.
+	if s.cfg.CloudVPSEnabled {
+		s.mux.HandleFunc("GET /api/v1/cloud-vps/catalog", s.auth.Middleware(s.handleGetCloudVpsCatalog))
+		s.mux.HandleFunc("GET /api/v1/cloud-vps/instances", s.auth.Middleware(s.handleListCloudVpsInstances))
+		s.mux.HandleFunc("POST /api/v1/cloud-vps/orders", s.auth.Middleware(s.handleCreateCloudVpsOrder))
+		s.mux.HandleFunc("POST /api/v1/cloud-vps/instances/{id}/power", s.auth.Middleware(s.handlePowerCloudVpsInstance))
+		s.mux.HandleFunc("DELETE /api/v1/cloud-vps/instances/{id}", s.auth.Middleware(s.handleDeleteCloudVpsInstance))
+		s.mux.HandleFunc("POST /api/v1/cloud-vps/webhooks/stripe", s.handleCloudVpsStripeWebhook)
+	}
 
 	// LAN Multiplayer Rooms (accessible to authenticated users and guest participants)
 	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}", s.handleGetRoom)

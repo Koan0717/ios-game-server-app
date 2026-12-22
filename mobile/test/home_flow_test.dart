@@ -100,6 +100,9 @@ void main() {
       _setPhoneViewport(tester);
       await _pumpAppAndEnterDemo(tester);
 
+      // Unreleased paid Cloud VPS tab must be hidden in default builds.
+      expect(find.text('クラウドVPS'), findsNothing);
+
       // Hosts tab
       await tester.tap(find.text('ホスト'));
       await tester.pumpAndSettle();

@@ -29,7 +29,7 @@ type testEnv struct {
 	mon     *monitor.Monitor
 }
 
-func newTestEnv(t *testing.T) *testEnv {
+func newTestEnv(t *testing.T, opts ...func(*config.Config)) *testEnv {
 	t.Helper()
 	dataDir := t.TempDir()
 	cfg := &config.Config{
@@ -39,6 +39,9 @@ func newTestEnv(t *testing.T) *testEnv {
 		RuntimeMode: "mock",
 		PublicHost:  "127.0.0.1",
 		DockerSock:  "/nonexistent/docker.sock",
+	}
+	for _, opt := range opts {
+		opt(cfg)
 	}
 	mgr := runtime.NewManager("mock", cfg.DockerSock, cfg.DataDir)
 	st, err := store.Open(store.Options{

@@ -109,10 +109,11 @@ func Open(opts Options) (*Store, error) {
 	s := &Store{
 		filePath: filepath.Join(opts.DataDir, "state.json"),
 		state: persistedState{
-			Users:   make(map[string]models.User),
-			Hosts:   make(map[string]models.HostNode),
-			Servers: make(map[string]models.GameServer),
-			Backups: make(map[string][]models.BackupRecord),
+			Users:          make(map[string]models.User),
+			Hosts:          make(map[string]models.HostNode),
+			Servers:        make(map[string]models.GameServer),
+			Backups:        make(map[string][]models.BackupRecord),
+			CloudInstances: make(map[string]models.CloudVpsInstance),
 		},
 	}
 
@@ -136,6 +137,9 @@ func Open(opts Options) (*Store, error) {
 		}
 		if s.state.Backups == nil {
 			s.state.Backups = make(map[string][]models.BackupRecord)
+		}
+		if s.state.CloudInstances == nil {
+			s.state.CloudInstances = make(map[string]models.CloudVpsInstance)
 		}
 	} else if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read %s: %w", s.filePath, err)
@@ -603,6 +607,86 @@ func (s *Store) DeleteBackup(serverID, backupID string) (models.BackupRecord, er
 		return models.BackupRecord{}, err
 	}
 	return removed, nil
+}
+
+// Cloud VPS Instances (Method A dedicated VPS brokerage)
+
+func (s *Store) ListCloudInstances(userID string) []models.CloudVpsInstance {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]models.CloudVpsInstance, 0, len(s.state.CloudInstances))
+	for _, inst := range s.state.CloudInstances {
+		if userID != "" && inst.UserID != userID {
+			continue
+		}
+		out = append(out, inst)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) GetCloudInstance(id string) (models.CloudVpsInstance, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	inst, ok := s.state.CloudInstances[id]
+	if !ok {
+		return models.CloudVpsInstance{}, ErrNotFound
+	}
+	return inst, nil
+}
+
+func (s *Store) CreateCloudInstance(inst models.CloudVpsInstance) (models.CloudVpsInstance, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if inst.ID == "" {
+		inst.ID = "vps_" + uuid.NewString()[:8]
+	}
+	now := time.Now().UTC()
+	if inst.CreatedAt.IsZero() {
+		inst.CreatedAt = now
+	}
+	inst.UpdatedAt = now
+	s.state.CloudInstances[inst.ID] = inst
+	if err := s.persistLocked(); err != nil {
+		delete(s.state.CloudInstances, inst.ID)
+		return models.CloudVpsInstance{}, err
+	}
+	return inst, nil
+}
+
+func (s *Store) UpdateCloudInstance(id string, fn func(*models.CloudVpsInstance)) (models.CloudVpsInstance, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	inst, ok := s.state.CloudInstances[id]
+	if !ok {
+		return models.CloudVpsInstance{}, ErrNotFound
+	}
+	prev := inst
+	fn(&inst)
+	inst.UpdatedAt = time.Now().UTC()
+	s.state.CloudInstances[id] = inst
+	if err := s.persistLocked(); err != nil {
+		s.state.CloudInstances[id] = prev
+		return models.CloudVpsInstance{}, err
+	}
+	return inst, nil
+}
+
+func (s *Store) DeleteCloudInstance(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev, ok := s.state.CloudInstances[id]
+	if !ok {
+		return ErrNotFound
+	}
+	delete(s.state.CloudInstances, id)
+	if err := s.persistLocked(); err != nil {
+		s.state.CloudInstances[id] = prev
+		return err
+	}
+	return nil
 }
 
 func (s *Store) persistLocked() error {

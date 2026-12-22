@@ -1642,3 +1642,59 @@ class ServerContentNotifier extends AsyncNotifier<ServerContentSnapshot> {
   }
 }
 
+/// Method A dedicated VPS catalog (regions, plans, pricing & margin metadata).
+final cloudVpsCatalogProvider = FutureProvider<CloudVpsCatalog>((ref) {
+  return ref.watch(repositoryProvider).getCloudVpsCatalog();
+});
+
+/// Method A dedicated VPS instances provider synced with hosts & servers providers.
+final cloudVpsInstancesProvider =
+    AsyncNotifierProvider<CloudVpsInstancesNotifier, List<CloudVpsInstance>>(
+      CloudVpsInstancesNotifier.new,
+    );
+
+class CloudVpsInstancesNotifier extends AsyncNotifier<List<CloudVpsInstance>> {
+  @override
+  Future<List<CloudVpsInstance>> build() async {
+    return ref.watch(repositoryProvider).listCloudVpsInstances();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () => ref.read(repositoryProvider).listCloudVpsInstances(),
+    );
+  }
+
+  Future<CloudVpsOrderResult> createOrder(CloudVpsOrderRequest request) async {
+    final result = await ref
+        .read(repositoryProvider)
+        .createCloudVpsOrder(request);
+    final next = await ref.read(repositoryProvider).listCloudVpsInstances();
+    state = AsyncValue.data(next);
+    ref.invalidate(hostsProvider);
+    ref.invalidate(serversProvider);
+    return result;
+  }
+
+  Future<CloudVpsInstance> powerAction(String id, String action) async {
+    final updated = await ref
+        .read(repositoryProvider)
+        .powerCloudVpsInstance(id, action);
+    final current = state.value ?? const <CloudVpsInstance>[];
+    state = AsyncValue.data(
+      current.map((e) => e.id == id ? updated : e).toList(),
+    );
+    ref.invalidate(serversProvider);
+    ref.invalidate(hostsProvider);
+    return updated;
+  }
+
+  Future<void> cancelInstance(String id) async {
+    await ref.read(repositoryProvider).cancelCloudVpsInstance(id);
+    final next = await ref.read(repositoryProvider).listCloudVpsInstances();
+    state = AsyncValue.data(next);
+    ref.invalidate(hostsProvider);
+    ref.invalidate(serversProvider);
+  }
+}
