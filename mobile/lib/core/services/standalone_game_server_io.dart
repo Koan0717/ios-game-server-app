@@ -48,8 +48,8 @@ class MinecraftJavaMiniServer {
     this.onStatsChanged,
   });
 
-  final String motd;
-  final int maxPlayers;
+  String motd;
+  int maxPlayers;
   final void Function(String line)? onLog;
   final void Function(int pingCount, int activeConnections)? onStatsChanged;
 
@@ -59,6 +59,16 @@ class MinecraftJavaMiniServer {
 
   int get port => _socket?.port ?? 0;
   bool get isRunning => _socket != null;
+
+  void updateMotd(String value) {
+    motd = value;
+    onLog?.call('[MC-Java] MOTD を更新しました: $value');
+  }
+
+  void updateMaxPlayers(int value) {
+    maxPlayers = value.clamp(1, 500);
+    onLog?.call('[MC-Java] 最大プレイヤー数を更新しました: $maxPlayers');
+  }
 
   static Uint8List encodeVarInt(int value) {
     final out = BytesBuilder(copy: false);
@@ -264,8 +274,8 @@ class MinecraftBedrockMiniServer {
     0xFD, 0xFD, 0xFD, 0xFD, 0x12, 0x34, 0x56, 0x78,
   ];
 
-  final String motd;
-  final int maxPlayers;
+  String motd;
+  int maxPlayers;
   final void Function(String line)? onLog;
   final void Function(int pingCount)? onStatsChanged;
 
@@ -275,6 +285,16 @@ class MinecraftBedrockMiniServer {
 
   int get port => _socket?.port ?? 0;
   bool get isRunning => _socket != null;
+
+  void updateMotd(String value) {
+    motd = value;
+    onLog?.call('[MC-Bedrock] MOTD を更新しました: $value');
+  }
+
+  void updateMaxPlayers(int value) {
+    maxPlayers = value.clamp(1, 500);
+    onLog?.call('[MC-Bedrock] 最大プレイヤー数を更新しました: $maxPlayers');
+  }
 
   static Uint8List buildUnconnectedPing(int timestampMs) {
     final bd = ByteData(33);
@@ -475,6 +495,21 @@ class StandaloneGameServer {
       );
       _emit();
     }
+  }
+
+  void updateMotd(String motd) {
+    _javaServer?.updateMotd(motd);
+    _bedrockServer?.updateMotd(motd);
+    _state = _state.copyWith(motd: motd);
+    _emit();
+  }
+
+  void updateMaxPlayers(int maxPlayers) {
+    final clamped = maxPlayers.clamp(1, 500);
+    _javaServer?.updateMaxPlayers(clamped);
+    _bedrockServer?.updateMaxPlayers(clamped);
+    _state = _state.copyWith(maxPlayers: clamped);
+    _emit();
   }
 
   void dispose() {

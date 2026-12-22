@@ -77,6 +77,15 @@ class LocalLanServer {
     throw UnsupportedError('LANルームサーバーはWebプラットフォームでは利用できません。');
   }
 
+  bool get whitelistEnabled => false;
+  List<String> get whitelist => const [];
+
+  void setWhitelistEnabled(bool enabled) {}
+  void addWhitelist(String name) {}
+  void removeWhitelist(String name) {}
+  void renameRoom(String name) {}
+  Future<bool> kickPlayer(String name) async => false;
+
   Future<LanLoopbackPlayer> connectLoopbackTestPlayer(String name) async {
     throw UnsupportedError('LANルームサーバーはWebプラットフォームでは利用できません。');
   }

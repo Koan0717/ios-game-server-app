@@ -10,6 +10,7 @@ import 'package:gameforge_app/core/services/android_background_bridge.dart';
 import 'package:gameforge_app/core/services/demo_backend_service.dart';
 import 'package:gameforge_app/core/services/external_endpoint_monitor_io.dart';
 import 'package:gameforge_app/core/services/external_tunnel_client.dart';
+import 'package:gameforge_app/core/services/local_lan_server_io.dart';
 import 'package:gameforge_app/core/services/standalone_game_server_io.dart';
 import 'package:gameforge_app/core/services/storage_service.dart';
 import 'package:gameforge_app/core/theme/app_theme.dart';
@@ -360,6 +361,12 @@ void main() {
     expect(find.text('マイクラ Java (playit.gg サンプル)'), findsOneWidget);
 
     // Open Add Endpoint Dialog
+    await tester.scrollUntilVisible(
+      find.text('外部アドレス登録'),
+      200,
+      scrollable: scrollable.first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('外部アドレス登録'));
     await tester.pumpAndSettle();
     expect(find.text('外部接続アドレスを登録'), findsOneWidget);
@@ -391,6 +398,262 @@ void main() {
       scrollable: guideScroll,
     );
     expect(find.text('② スマホ単体 × Tailscale（フレンド限定）'), findsOneWidget);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  test('LocalLanServer enforces whitelist HTTP 403 and supports kickPlayer over WS', () async {
+    final prevOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = prevOverrides);
+
+    final lan = LocalLanServer();
+    addTearDown(lan.dispose);
+
+    final started = await lan.start(serverName: 'WL Room', hostName: 'Host', port: 0);
+    expect(started.isRunning, isTrue);
+
+    lan.setWhitelistEnabled(true);
+    lan.addWhitelist('Steve');
+
+    // Non-whitelisted client must be rejected with HTTP 403
+    final client = HttpClient();
+    addTearDown(client.close);
+    final rejectedReq = await client.get('127.0.0.1', started.port, '/ws?player=Griefer');
+    rejectedReq.headers.set('Connection', 'Upgrade');
+    rejectedReq.headers.set('Upgrade', 'websocket');
+    rejectedReq.headers.set('Sec-WebSocket-Version', '13');
+    rejectedReq.headers.set('Sec-WebSocket-Key', base64Encode(List<int>.filled(16, 1)));
+    final rejectedRes = await rejectedReq.close();
+    expect(rejectedRes.statusCode, equals(HttpStatus.forbidden));
+
+    // Whitelisted player connects cleanly
+    final bot = await lan.connectLoopbackTestPlayer('Steve');
+    addTearDown(bot.close);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(lan.currentState.players.any((p) => p.name == 'Steve'), isTrue);
+
+    // Kick removes player cleanly
+    final kicked = await lan.kickPlayer('Steve');
+    expect(kicked, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(lan.currentState.players.any((p) => p.name == 'Steve'), isFalse);
+
+    // Host cannot be kicked
+    expect(await lan.kickPlayer('Host'), isFalse);
+  });
+
+  test('DeviceConsoleNotifier executes live commands and mutates MinecraftJavaMiniServer SLP', () async {
+    final storage = StorageService.inMemory();
+    final repo = DemoGameServerRepository(enableLiveUpdates: false);
+    addTearDown(repo.dispose);
+
+    final container = ProviderContainer(
+      overrides: [
+        storageServiceProvider.overrideWithValue(storage),
+        repositoryProvider.overrideWithValue(repo),
+        androidCapabilitiesProvider.overrideWith(
+          (_) async => const DeviceServerCapabilities(
+            isAndroid: true,
+            supportsForegroundService: true,
+            sdkInt: 35,
+            abi: 'arm64-v8a',
+            model: 'Pixel 9 Pro',
+            totalMemoryMb: 16384,
+            availMemoryMb: 10240,
+            cpuCores: 8,
+            cpuPercent: 24.5,
+            cpuFreqMhz: 2400,
+            cpuTempC: 42.3,
+            batteryTempC: 34.1,
+            batteryLevel: 85,
+            isCharging: true,
+            storageTotalGb: 256.0,
+            storageFreeGb: 142.5,
+            isIgnoringBatteryOptimizations: true,
+            foregroundRunning: true,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(androidCapabilitiesProvider.future);
+    final mc = await container.read(standaloneGameServerProvider.notifier).startServer(
+      engineType: StandaloneEngineType.minecraftJava,
+      serverName: 'Console MC',
+      motd: 'Initial MOTD',
+      port: 0,
+      maxPlayers: 8,
+    );
+    addTearDown(() => container.read(standaloneGameServerProvider.notifier).stopServer());
+    expect(mc.isRunning, isTrue);
+
+    final console = container.read(deviceConsoleProvider.notifier);
+    await console.executeCommand('help');
+    await console.executeCommand('status');
+    await console.executeCommand('motd New MOTD');
+    await console.executeCommand('maxplayers 16');
+    await console.executeCommand('whitelist on');
+    await console.executeCommand('whitelist add Steve');
+    await console.executeCommand('whitelist list');
+    await console.executeCommand('ip');
+
+    final logText = container.read(deviceConsoleProvider).logs.map((e) => e.message).join('\n');
+    expect(logText, contains('コマンド一覧'));
+    expect(logText, contains('Pixel 9 Pro'));
+    expect(logText, contains('42.3°C'));
+    expect(logText, contains('New MOTD'));
+    expect(logText, contains('16 人'));
+    expect(logText, contains('Steve'));
+
+    // Re-probe actual TCP SLP socket to verify live mutation
+    final monitor = ExternalEndpointMonitor();
+    final probed = await monitor.probe(
+      ExternalEndpoint(
+        id: 'live-mc',
+        provider: ExternalProviderType.custom,
+        label: 'Live MC',
+        address: '127.0.0.1:${mc.port}',
+        protocol: 'mc-java',
+      ),
+    );
+    expect(probed.status, equals(ExternalEndpointStatus.online));
+    expect(probed.detail, contains('New MOTD'));
+    expect(container.read(standaloneGameServerProvider).maxPlayers, equals(16));
+
+    await console.executeCommand('clear');
+    expect(container.read(deviceConsoleProvider).logs.length, equals(1));
+  });
+
+  testWidgets('DeviceTelemetryCard displays Android telemetry, iOS keep-awake switch, and interactive DeviceConsolePanel at 390x844',
+      (WidgetTester tester) async {
+    _usePhoneViewport(tester);
+    final storage = StorageService.inMemory();
+    final repo = DemoGameServerRepository(enableLiveUpdates: false);
+    addTearDown(repo.dispose);
+
+    // 1) Android telemetry + interactive console
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          storageServiceProvider.overrideWithValue(storage),
+          repositoryProvider.overrideWithValue(repo),
+          androidCapabilitiesProvider.overrideWith(
+            (_) async => const DeviceServerCapabilities(
+              isAndroid: true,
+              supportsForegroundService: true,
+              sdkInt: 35,
+              abi: 'arm64-v8a',
+              model: 'Pixel 9 Pro',
+              totalMemoryMb: 16384,
+              availMemoryMb: 8192,
+              cpuCores: 8,
+              cpuPercent: 31.2,
+              cpuFreqMhz: 2600,
+              cpuTempC: 44.5,
+              batteryTempC: 35.0,
+              batteryLevel: 82,
+              isCharging: true,
+              storageTotalGb: 256.0,
+              storageFreeGb: 120.4,
+              isIgnoringBatteryOptimizations: true,
+              foregroundRunning: true,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const LanRoomScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Android 単体ホスティング対応'), findsOneWidget);
+    expect(find.text('31.2%'), findsOneWidget);
+    expect(find.text('CPU 44.5°C'), findsOneWidget);
+    expect(find.text('8.0 / 16.0 GB'), findsOneWidget);
+    expect(find.text('120.4 GB 空き'), findsOneWidget);
+
+    final scrollable = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
+    await tester.scrollUntilVisible(
+      find.text('端末サーバー コンソール'),
+      250,
+      scrollable: scrollable.first,
+    );
+    expect(find.text('端末サーバー コンソール'), findsOneWidget);
+
+    // Execute help & status quick chips
+    await tester.scrollUntilVisible(
+      find.widgetWithText(ActionChip, 'help'),
+      200,
+      scrollable: scrollable.first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'help'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('コマンド一覧: help, status', findRichText: true),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.widgetWithText(ActionChip, 'status'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Pixel 9 Pro', findRichText: true),
+      findsAtLeastNWidgets(1),
+    );
+
+    expect(tester.takeException(), isNull);
+
+    // 2) iOS standalone card with keep-awake Switch
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('ios-scope'),
+        overrides: [
+          storageServiceProvider.overrideWithValue(storage),
+          repositoryProvider.overrideWithValue(repo),
+          androidCapabilitiesProvider.overrideWith(
+            (_) async => const DeviceServerCapabilities(
+              isAndroid: false,
+              isIos: true,
+              supportsForegroundService: true,
+              sdkInt: 0,
+              abi: 'arm64',
+              model: 'iPhone (iOS 18.2)',
+              totalMemoryMb: 8192,
+              availMemoryMb: 4096,
+              cpuCores: 6,
+              cpuPercent: 18.4,
+              thermalState: 'fair',
+              batteryLevel: 76,
+              isCharging: false,
+              storageTotalGb: 128.0,
+              storageFreeGb: 54.2,
+              isIgnoringBatteryOptimizations: true,
+              foregroundRunning: false,
+              keepAwakeEnabled: false,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const LanRoomScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('iOS 単体ホスティング対応'), findsOneWidget);
+    expect(find.text('画面スリープ防止（iOS 稼働維持）'), findsOneWidget);
+    final keepAwakeSwitch = find.byType(Switch);
+    expect(keepAwakeSwitch, findsOneWidget);
+    await tester.tap(keepAwakeSwitch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(keepAwakeSwitch).value, isTrue);
 
     expect(tester.takeException(), isNull);
   });

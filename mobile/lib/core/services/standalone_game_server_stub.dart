@@ -114,6 +114,16 @@ class StandaloneGameServer {
     if (!_controller.isClosed) _controller.add(_state);
   }
 
+  void updateMotd(String motd) {
+    _state = _state.copyWith(motd: motd);
+    if (!_controller.isClosed) _controller.add(_state);
+  }
+
+  void updateMaxPlayers(int maxPlayers) {
+    _state = _state.copyWith(maxPlayers: maxPlayers);
+    if (!_controller.isClosed) _controller.add(_state);
+  }
+
   void dispose() {
     _controller.close();
   }

@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../services/android_background_bridge.dart';
 import '../services/api_client.dart';
 import '../services/demo_backend_service.dart';
+import '../services/device_console_engine.dart';
 import '../services/external_endpoint_monitor.dart';
 import '../services/external_tunnel_client.dart';
 import '../services/game_server_repository.dart';
@@ -637,6 +638,30 @@ class LocalLanServerNotifier extends Notifier<LanRoomState> {
     await _server?.resetGame();
   }
 
+  bool get whitelistEnabled => _server?.whitelistEnabled ?? false;
+
+  List<String> get whitelist => _server?.whitelist ?? const [];
+
+  void setWhitelistEnabled(bool enabled) {
+    _server?.setWhitelistEnabled(enabled);
+  }
+
+  void addWhitelist(String name) {
+    _server?.addWhitelist(name);
+  }
+
+  void removeWhitelist(String name) {
+    _server?.removeWhitelist(name);
+  }
+
+  void renameRoom(String name) {
+    _server?.renameRoom(name);
+  }
+
+  Future<bool> kickPlayer(String name) async {
+    return await _server?.kickPlayer(name) ?? false;
+  }
+
   Future<LanLoopbackPlayer> connectLoopbackTestPlayer(String name) async {
     final server = _server;
     if (server == null) {
@@ -660,7 +685,7 @@ class SelectedHomeTabNotifier extends Notifier<int> {
   }
 }
 
-/// Android/device runtime capabilities for standalone on-device hosting.
+/// Android/iOS device runtime capabilities & live telemetry snapshot.
 final androidCapabilitiesProvider = FutureProvider<DeviceServerCapabilities>((
   ref,
 ) {
@@ -727,6 +752,16 @@ class StandaloneGameServerNotifier extends Notifier<StandaloneServerState> {
     if (!ref.read(localLanServerProvider).isRunning) {
       unawaited(AndroidBackgroundBridge.stopForegroundService());
     }
+  }
+
+  void updateMotd(String motd) {
+    _server?.updateMotd(motd);
+    if (_server != null) state = _server!.currentState;
+  }
+
+  void updateMaxPlayers(int maxPlayers) {
+    _server?.updateMaxPlayers(maxPlayers);
+    if (_server != null) state = _server!.currentState;
   }
 }
 
@@ -1013,6 +1048,280 @@ class ExternalEndpointsNotifier extends Notifier<ExternalEndpointsState> {
       }
     } finally {
       state = state.copyWith(isCheckingAll: false);
+    }
+  }
+}
+
+/// Live refreshable hardware telemetry provider with keep-awake control.
+final deviceTelemetryProvider =
+    NotifierProvider<DeviceTelemetryNotifier, DeviceServerCapabilities>(
+      DeviceTelemetryNotifier.new,
+    );
+
+class DeviceTelemetryNotifier extends Notifier<DeviceServerCapabilities> {
+  @override
+  DeviceServerCapabilities build() {
+    final initial = ref.watch(androidCapabilitiesProvider).value;
+    return initial ?? DeviceServerCapabilities.fallback();
+  }
+
+  Future<DeviceServerCapabilities> refresh() async {
+    final fresh = await AndroidBackgroundBridge.getCapabilities();
+    state = fresh;
+    return fresh;
+  }
+
+  Future<bool> setKeepAwake(bool enabled) async {
+    state = state.copyWith(keepAwakeEnabled: enabled);
+    return AndroidBackgroundBridge.setKeepAwake(enabled);
+  }
+}
+
+/// Interactive on-device server console dispatching real commands to LAN/MC/telemetry.
+final deviceConsoleProvider =
+    NotifierProvider<DeviceConsoleNotifier, DeviceConsoleState>(
+      DeviceConsoleNotifier.new,
+    );
+
+class DeviceConsoleNotifier extends Notifier<DeviceConsoleState> {
+  final DeviceConsoleLogBuilder _builder = DeviceConsoleLogBuilder();
+
+  @override
+  DeviceConsoleState build() {
+    return DeviceConsoleState(logs: _builder.initialBanner());
+  }
+
+  void _append(String level, String message) {
+    final nextLogs = [...state.logs, _builder.entry(level, message)];
+    if (nextLogs.length > 250) {
+      nextLogs.removeRange(0, nextLogs.length - 250);
+    }
+    state = state.copyWith(logs: nextLogs);
+  }
+
+  void clear() {
+    state = state.copyWith(
+      logs: [_builder.entry('system', 'コンソールログをクリアしました')],
+    );
+  }
+
+  Future<void> executeCommand(String raw) async {
+    final cmd = raw.trim();
+    if (cmd.isEmpty) return;
+
+    final nextHistory = [...state.history.where((h) => h != cmd), cmd];
+    if (nextHistory.length > 50) {
+      nextHistory.removeRange(0, nextHistory.length - 50);
+    }
+    state = state.copyWith(history: nextHistory);
+    _append('cmd', '> $cmd');
+
+    final parts = cmd.split(RegExp(r'\s+'));
+    final verb = parts.first.toLowerCase();
+    final argText = cmd.length > verb.length ? cmd.substring(verb.length).trim() : '';
+
+    final lan = ref.read(localLanServerProvider);
+    final lanCtrl = ref.read(localLanServerProvider.notifier);
+    final mc = ref.read(standaloneGameServerProvider);
+    final mcCtrl = ref.read(standaloneGameServerProvider.notifier);
+    final caps = ref.read(deviceTelemetryProvider);
+    final ext = ref.read(externalEndpointsProvider);
+    final tunnel = ref.read(externalTunnelProvider);
+    final upnp = ref.read(upnpPortMapperProvider);
+
+    switch (verb) {
+      case 'help':
+        _append(
+          'info',
+          'コマンド一覧: help, status, ip, list, say <文>, motd <文>, maxplayers <数>, kick <名前>, whitelist <on|off|list|add 名前|remove 名前>, start-game, reset-game, stop, clear',
+        );
+        return;
+
+      case 'clear':
+        clear();
+        return;
+
+      case 'status':
+        final tempParts = <String>[
+          if (caps.cpuTempC != null) 'CPU ${caps.cpuTempC!.toStringAsFixed(1)}°C',
+          if (caps.batteryTempC != null) '電池 ${caps.batteryTempC!.toStringAsFixed(1)}°C',
+          if (caps.cpuTempC == null && caps.batteryTempC == null)
+            '温度状態: ${caps.thermalLabel}',
+        ];
+        final ramText = caps.totalMemoryMb > 0
+            ? '${(caps.usedMemoryMb / 1024).toStringAsFixed(1)}/${(caps.totalMemoryMb / 1024).toStringAsFixed(1)}GB'
+            : '取得不可';
+        final storageText = caps.storageTotalGb > 0
+            ? '${caps.storageFreeGb.toStringAsFixed(1)}/${caps.storageTotalGb.toStringAsFixed(1)}GB 空き'
+            : '取得不可';
+        _append(
+          'info',
+          '端末: ${caps.model} | CPU: ${caps.cpuPercent.toStringAsFixed(1)}% (${caps.cpuCores}core) | ${tempParts.join(" ")} | RAM: $ramText | 容量: $storageText',
+        );
+        _append(
+          'info',
+          'LANルーム: ${lan.isRunning ? "稼働中 (${lan.hostAddress}, コード=${lan.roomCode}, ${lan.players.length}人)" : "停止中"} | MC端末: ${mc.isRunning ? "稼働中 (${mc.connectAddress}, MOTD=${mc.motd}, 最大${mc.maxPlayers}人)" : "停止中"}',
+        );
+        _append(
+          'info',
+          '外部接続: 登録OK ${ext.onlineCount}件 | リレー ${tunnel.isConnected ? "公開中" : "停止"} | UPnP ${upnp.isMapped ? "開放中" : "停止"} | Tailscale ${ext.tailscaleIp ?? "未検出"}',
+        );
+        return;
+
+      case 'ip':
+        if (lan.isRunning) {
+          _append('info', 'LANルーム URL: ${lan.wsUrl} (コード: ${lan.roomCode})');
+        }
+        if (mc.isRunning) {
+          _append('info', 'MC 端末アドレス: ${mc.connectAddress} (${mc.protocol.toUpperCase()})');
+        }
+        if (ext.tailscaleIp != null) {
+          _append('info', 'Tailscale IP: ${ext.tailscaleIp}');
+        }
+        if (tunnel.isConnected && tunnel.primaryPublicAddress != null) {
+          _append('info', 'リレー公開先: ${tunnel.primaryPublicAddress}');
+        }
+        if (upnp.isMapped && upnp.publicAddress != null) {
+          _append('info', 'UPnP 公開先: ${upnp.publicAddress}');
+        }
+        if (!lan.isRunning && !mc.isRunning && ext.tailscaleIp == null) {
+          _append('warn', '起動中の端末サーバーはありません');
+        }
+        return;
+
+      case 'list':
+        if (lan.isRunning) {
+          final names = lan.players.map((p) => p.name).join(', ');
+          _append('info', 'LANルーム参加者 (${lan.players.length}人): $names');
+        } else {
+          _append('info', 'LANルーム: 停止中');
+        }
+        if (mc.isRunning) {
+          _append(
+            'info',
+            'MC端末 (${mc.protocol.toUpperCase()}): 接続中 ${mc.activeConnections}件 / Ping応答 ${mc.pingCount}回 / 最大${mc.maxPlayers}人',
+          );
+        }
+        return;
+
+      case 'say':
+        if (argText.isEmpty) {
+          _append('warn', '使い方: say <メッセージ>');
+          return;
+        }
+        if (lan.isRunning) {
+          await lanCtrl.sendChat('CONSOLE', argText);
+          _append('info', 'LANルームへ送信しました: $argText');
+        } else {
+          _append('warn', 'LANルームが停止中のためチャット送信できません');
+        }
+        return;
+
+      case 'motd':
+        if (argText.isEmpty) {
+          _append('info', '現在の MOTD: ${mc.motd} (変更: motd <テキスト>)');
+          return;
+        }
+        mcCtrl.updateMotd(argText);
+        lanCtrl.renameRoom(argText);
+        _append('info', 'MOTD / ルーム名を「$argText」に更新しました');
+        return;
+
+      case 'maxplayers':
+        final n = int.tryParse(argText);
+        if (n == null || n < 1 || n > 500) {
+          _append('warn', '使い方: maxplayers <1〜500の整数> (現在: ${mc.maxPlayers})');
+          return;
+        }
+        mcCtrl.updateMaxPlayers(n);
+        _append('info', '最大プレイヤー数を $n 人に更新しました');
+        return;
+
+      case 'kick':
+        if (argText.isEmpty) {
+          _append('warn', '使い方: kick <プレイヤー名>');
+          return;
+        }
+        final kicked = await lanCtrl.kickPlayer(argText);
+        if (kicked) {
+          _append('info', '$argText をキックしました');
+        } else {
+          _append('warn', '該当プレイヤーが見つかりません（ホストはキック不可）: $argText');
+        }
+        return;
+
+      case 'whitelist':
+        if (parts.length < 2) {
+          _append(
+            'info',
+            'ホワイトリスト: ${lanCtrl.whitelistEnabled ? "有効" : "無効"} (${lanCtrl.whitelist.length}人) — 使い方: whitelist <on|off|list|add 名前|remove 名前>',
+          );
+          return;
+        }
+        final sub = parts[1].toLowerCase();
+        if (sub == 'on') {
+          lanCtrl.setWhitelistEnabled(true);
+          _append('info', 'ホワイトリストを有効にしました');
+        } else if (sub == 'off') {
+          lanCtrl.setWhitelistEnabled(false);
+          _append('info', 'ホワイトリストを無効にしました');
+        } else if (sub == 'list') {
+          final names = lanCtrl.whitelist.isEmpty
+              ? '(登録なし)'
+              : lanCtrl.whitelist.join(', ');
+          _append(
+            'info',
+            'ホワイトリスト [${lanCtrl.whitelistEnabled ? "有効" : "無効"}]: $names',
+          );
+        } else if (sub == 'add' && parts.length >= 3) {
+          final name = parts.sublist(2).join(' ').trim();
+          lanCtrl.addWhitelist(name);
+          _append('info', 'ホワイトリストに $name を追加しました');
+        } else if ((sub == 'remove' || sub == 'del') && parts.length >= 3) {
+          final name = parts.sublist(2).join(' ').trim();
+          lanCtrl.removeWhitelist(name);
+          _append('info', 'ホワイトリストから $name を削除しました');
+        } else {
+          _append('warn', '使い方: whitelist <on|off|list|add 名前|remove 名前>');
+        }
+        return;
+
+      case 'start-game':
+        if (!lan.isRunning) {
+          _append('warn', 'LANルームが停止中です');
+          return;
+        }
+        await lanCtrl.startGame();
+        _append('info', 'ゲーム開始イベントを送信しました');
+        return;
+
+      case 'reset-game':
+        if (!lan.isRunning) {
+          _append('warn', 'LANルームが停止中です');
+          return;
+        }
+        await lanCtrl.resetGame();
+        _append('info', 'ロビーを待機状態にリセットしました');
+        return;
+
+      case 'stop':
+        var stoppedAny = false;
+        if (lan.isRunning) {
+          await lanCtrl.stopRoom();
+          stoppedAny = true;
+        }
+        if (mc.isRunning) {
+          await mcCtrl.stopServer();
+          stoppedAny = true;
+        }
+        _append(
+          stoppedAny ? 'system' : 'info',
+          stoppedAny ? '稼働中の端末サーバーを停止しました' : '停止するサーバーがありません',
+        );
+        return;
+
+      default:
+        _append('warn', '不明なコマンド: "$verb" ("help" で一覧表示)');
     }
   }
 }

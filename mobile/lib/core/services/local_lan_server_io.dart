@@ -81,6 +81,8 @@ class LocalLanServer {
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _requestSub;
   int _seq = 0;
+  bool _whitelistEnabled = false;
+  final Set<String> _whitelist = <String>{};
 
   LanRoomState _state = const LanRoomState(
     isSupported: true,
@@ -95,6 +97,10 @@ class LocalLanServer {
   LanRoomState get currentState => _state;
 
   Stream<LanRoomState> get stateStream => _stateController.stream;
+
+  bool get whitelistEnabled => _whitelistEnabled;
+
+  List<String> get whitelist => List.unmodifiable(_whitelist.toList()..sort());
 
   String _nextId(String prefix) {
     _seq += 1;
@@ -308,6 +314,17 @@ class LocalLanServer {
       final playerName = rawPlayerName.isEmpty
           ? 'Player${_state.players.length + 1}'
           : rawPlayerName;
+      if (_whitelistEnabled && !_whitelist.contains(playerName)) {
+        request.response.statusCode = HttpStatus.forbidden;
+        request.response.write('Player "$playerName" is not whitelisted');
+        await request.response.close();
+        _appendMessage(
+          sender: 'system',
+          text: '$playerName の参加を拒否しました（ホワイトリスト未登録）',
+          type: 'system',
+        );
+        return;
+      }
       final socket = await WebSocketTransformer.upgrade(request);
       _attachClient(socket, playerName);
       return;
@@ -449,6 +466,62 @@ class LocalLanServer {
     );
     _broadcast({'type': 'event', 'event': 'reset', 'state': 'waiting'});
     _broadcastState();
+  }
+
+  void setWhitelistEnabled(bool enabled) {
+    _whitelistEnabled = enabled;
+    if (isRunning) {
+      _appendMessage(
+        sender: 'system',
+        text: 'ホワイトリストを${enabled ? '有効' : '無効'}にしました。',
+        type: 'system',
+      );
+    }
+  }
+
+  void addWhitelist(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    _whitelist.add(trimmed);
+  }
+
+  void removeWhitelist(String name) {
+    _whitelist.remove(name.trim());
+  }
+
+  void renameRoom(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    _state = _state.copyWith(serverName: trimmed);
+    if (isRunning) {
+      _broadcastState();
+    } else {
+      _emitState();
+    }
+  }
+
+  Future<bool> kickPlayer(String name) async {
+    final targetName = name.trim().toLowerCase();
+    final match = _state.players
+        .where((p) => !p.isHost && p.name.toLowerCase() == targetName)
+        .toList();
+    if (match.isEmpty) return false;
+    final player = match.first;
+    final sock = _clients.remove(player.id);
+    final remaining = _state.players.where((p) => p.id != player.id).toList();
+    _state = _state.copyWith(players: remaining);
+    if (sock != null) {
+      try {
+        await sock.close(WebSocketStatus.normalClosure, 'Kicked by host');
+      } catch (_) {}
+    }
+    _appendMessage(
+      sender: 'system',
+      text: '${player.name} をキックしました。',
+      type: 'system',
+    );
+    _broadcastState();
+    return true;
   }
 
   /// Opens a real loopback WebSocket client to `ws://127.0.0.1:<port>/ws?player=<name>`.

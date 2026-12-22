@@ -5,11 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
-import '../../core/services/android_background_bridge.dart';
 import '../../core/services/local_lan_server.dart';
 import '../../core/services/standalone_game_server.dart';
 import '../../core/theme/app_theme.dart';
 import '../server_detail/widgets/qr_share_dialog.dart';
+import 'widgets/device_console_panel.dart';
+import 'widgets/device_telemetry_card.dart';
 import 'widgets/external_access_panel.dart';
 
 /// On-device local LAN game room server manager (real HTTP+WS server on IO platforms).
@@ -240,7 +241,7 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
   Widget build(BuildContext context) {
     final roomState = ref.watch(localLanServerProvider);
     final mcState = ref.watch(standaloneGameServerProvider);
-    final capsAsync = ref.watch(androidCapabilitiesProvider);
+    final telemetry = ref.watch(deviceTelemetryProvider);
     final isLanEngine = _selectedEngine == StandaloneEngineType.lanRoom;
 
     final badgeColor = isLanEngine
@@ -322,16 +323,18 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
-          // Android standalone foreground hosting status card
-          capsAsync.maybeWhen(
-            data: (caps) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _AndroidHostingStatusCard(
-                caps: caps,
-                serverActive: roomState.isRunning || mcState.isRunning,
-              ),
+          // Android / iOS standalone hosting protection & hardware telemetry card
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: DeviceTelemetryCard(
+              caps: telemetry,
+              serverActive: roomState.isRunning || mcState.isRunning,
+              onRefresh: () =>
+                  ref.read(deviceTelemetryProvider.notifier).refresh(),
+              onToggleKeepAwake: (enabled) => ref
+                  .read(deviceTelemetryProvider.notifier)
+                  .setKeepAwake(enabled),
             ),
-            orElse: () => const SizedBox.shrink(),
           ),
 
           // Engine selector chips
@@ -385,6 +388,8 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
               onStart: _startStandaloneMc,
               onStop: _stopStandaloneMc,
             ),
+            const SizedBox(height: 14),
+            const DeviceConsolePanel(),
             const SizedBox(height: 14),
             ExternalAccessPanel(
               serverRunning: activeTunnelRunning,
@@ -914,6 +919,8 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
             ),
           ],
           const SizedBox(height: 14),
+          const DeviceConsolePanel(),
+          const SizedBox(height: 14),
           ExternalAccessPanel(
             serverRunning: activeTunnelRunning,
             serverName: activeTunnelName,
@@ -922,115 +929,6 @@ class _LanRoomScreenState extends ConsumerState<LanRoomScreen> {
             roomCode: activeTunnelRoomCode,
             enableTcp: activeTunnelEnableTcp,
           ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _AndroidHostingStatusCard extends StatelessWidget {
-  const _AndroidHostingStatusCard({
-    required this.caps,
-    required this.serverActive,
-  });
-
-  final DeviceServerCapabilities caps;
-  final bool serverActive;
-
-  @override
-  Widget build(BuildContext context) {
-    final isAndroid = caps.isAndroid;
-    final accentColor = isAndroid
-        ? (serverActive ? AppColors.running : AppColors.primary)
-        : AppColors.textSecondary;
-
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-        border: Border.all(
-          color: serverActive && isAndroid
-              ? AppColors.running.withValues(alpha: 0.45)
-              : AppColors.border,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                isAndroid
-                    ? Icons.phone_android_rounded
-                    : Icons.smartphone_rounded,
-                size: 18,
-                color: accentColor,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  isAndroid
-                      ? 'Android 単体ホスティング対応'
-                      : '端末単体ホスティング',
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              if (isAndroid)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    serverActive ? 'バックグラウンド保護ON' : '待機中',
-                    style: TextStyle(
-                      color: accentColor,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            isAndroid
-                ? 'ForegroundService + WakeLock + WiFiLock でアプリ切替・画面OFF時もサーバーを維持します。(${caps.model} / ${caps.abi}${caps.totalMemoryMb > 0 ? ' / ${caps.memorySummary}' : ''})'
-                : 'iOS / デスクトップでも同一Wi-Fiやリレートンネル経由で起動できます（iOSはフォアグラウンド中のみ稼働）。',
-            style: const TextStyle(
-              fontSize: 11.5,
-              color: AppColors.textSecondary,
-              height: 1.35,
-            ),
-          ),
-          if (isAndroid && !caps.isIgnoringBatteryOptimizations) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () =>
-                  AndroidBackgroundBridge.openBatteryOptimizationSettings(),
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                foregroundColor: AppColors.starting,
-                side: BorderSide(
-                  color: AppColors.starting.withValues(alpha: 0.5),
-                ),
-              ),
-              icon: const Icon(Icons.battery_saver_rounded, size: 15),
-              label: const Text(
-                'バッテリー最適化を除外（推奨）',
-                style: TextStyle(fontSize: 11.5),
-              ),
-            ),
           ],
         ],
       ),

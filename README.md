@@ -207,6 +207,9 @@ flutter run
 - **Minecraft Java (TCP SLP)**: 実 TCP ソケットでサーバーリスト疎通（1.21.4 / プロトコル 769）と Ping/Pong に応答
 - **Minecraft 統合版 (UDP RakNet)**: 実 UDP ソケット（19132 など）で RakNet Unconnected Pong（`MCPE;...`）に応答
 - **Android バックグラウンド維持**: `GameServerForegroundService`（`dataSync`）＋ `PARTIAL_WAKE_LOCK` ＋ `WIFI_MODE_FULL_LOW_LATENCY` により、アプリ切替・画面 OFF 時もサーバーを維持。アプリ上からバッテリー最適化除外設定へワンタップで遷移可能
+- **iOS 端末単体ホスティング**: `isIdleTimerDisabled` による **画面スリープ防止** スイッチと `beginBackgroundTask` 猶予タスクで、iOS 端末上でも LAN ルーム / MC Java / MC 統合版ミニサーバーを起動可能（長時間のバックグラウンド常時稼働は OS 制限のため画面点灯維持または Android / PC / VPS を推奨）
+- **端末ハードウェア監視（Android / iOS）**: `DeviceTelemetryCard` に CPU（使用率・コア数・MHz）、温度 / サーマル状態（Android: CPU/電池 °C、iOS: `thermalState`）・バッテリー残量、RAM 使用量/空き容量、ストレージ容量を表示（更新ボタン・高温警告あり）
+- **端末サーバー コンソール**: `DeviceConsolePanel` から `help`, `status`, `ip`, `list`, `say`, `motd`, `maxplayers`, `kick`, `whitelist`, `start-game`, `reset-game`, `stop`, `clear` を実行して稼働中サーバーを即時制御可能（履歴操作・クイックコマンド・ログコピー対応）
 
 ### 外部接続（インターネット公開）
 
