@@ -151,16 +151,6 @@ abstract class GameServerRepository {
 
   Future<void> deleteServerContent(String serverId, String itemId);
 
-  Future<CloudVpsCatalog> getCloudVpsCatalog();
-
-  Future<List<CloudVpsInstance>> listCloudVpsInstances();
-
-  Future<CloudVpsOrderResult> createCloudVpsOrder(CloudVpsOrderRequest request);
-
-  Future<CloudVpsInstance> powerCloudVpsInstance(String id, String action);
-
-  Future<void> cancelCloudVpsInstance(String id);
-
   Future<LanRoomState> getRoomState(String serverId);
 
   void dispose();

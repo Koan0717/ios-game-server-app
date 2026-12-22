@@ -704,58 +704,6 @@ class RemoteGameServerRepository implements GameServerRepository {
   }
 
   @override
-  Future<CloudVpsCatalog> getCloudVpsCatalog() async {
-    final json = await _requestJson('GET', '/api/v1/cloud-vps/catalog');
-    return CloudVpsCatalog.fromJson(json);
-  }
-
-  @override
-  Future<List<CloudVpsInstance>> listCloudVpsInstances() async {
-    final json = await _requestJson('GET', '/api/v1/cloud-vps/instances');
-    final raw = json['instances'];
-    if (raw is! List) return const [];
-    return raw
-        .whereType<Map>()
-        .map((e) => CloudVpsInstance.fromJson(e.cast<String, dynamic>()))
-        .toList();
-  }
-
-  @override
-  Future<CloudVpsOrderResult> createCloudVpsOrder(
-    CloudVpsOrderRequest request,
-  ) async {
-    final json = await _requestJson(
-      'POST',
-      '/api/v1/cloud-vps/orders',
-      body: request.toJson(),
-    );
-    return CloudVpsOrderResult.fromJson(json);
-  }
-
-  @override
-  Future<CloudVpsInstance> powerCloudVpsInstance(
-    String id,
-    String action,
-  ) async {
-    final json = await _requestJson(
-      'POST',
-      '/api/v1/cloud-vps/instances/${Uri.encodeComponent(id)}/power',
-      body: {'action': action},
-    );
-    return CloudVpsInstance.fromJson(
-      (json['instance'] as Map?)?.cast<String, dynamic>() ?? const {},
-    );
-  }
-
-  @override
-  Future<void> cancelCloudVpsInstance(String id) {
-    return _requestVoid(
-      'DELETE',
-      '/api/v1/cloud-vps/instances/${Uri.encodeComponent(id)}',
-    );
-  }
-
-  @override
   Future<LanRoomState> getRoomState(String serverId) async {
     final json = await _requestJson('GET', '/api/v1/rooms/$serverId');
     return LanRoomState.fromJson({
