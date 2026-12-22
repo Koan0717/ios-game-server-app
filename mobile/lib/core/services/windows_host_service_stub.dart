@@ -10,6 +10,9 @@ class WindowsSystemInfo {
     required this.totalMemoryMb,
     required this.freeMemoryMb,
     this.detectedJavas = const [],
+    this.hostname = '',
+    this.lanIps = const [],
+    this.tailscaleIp = '',
     required this.defaultServerRoot,
     required this.isWindows,
     required this.supportsLocalFiles,
@@ -20,6 +23,9 @@ class WindowsSystemInfo {
   final int totalMemoryMb;
   final int freeMemoryMb;
   final List<String> detectedJavas;
+  final String hostname;
+  final List<String> lanIps;
+  final String tailscaleIp;
   final String defaultServerRoot;
   final bool isWindows;
   final bool supportsLocalFiles;
@@ -111,6 +117,8 @@ class WindowsLocalServerState {
     this.pid,
     this.logs = const [],
     this.error,
+    this.syncedServerId,
+    this.syncedServerName,
   });
 
   final WindowsSystemInfo systemInfo;
@@ -121,6 +129,8 @@ class WindowsLocalServerState {
   final int? pid;
   final List<String> logs;
   final String? error;
+  final String? syncedServerId;
+  final String? syncedServerName;
 
   WindowsLocalServerState copyWith({
     WindowsSystemInfo? systemInfo,
@@ -133,6 +143,8 @@ class WindowsLocalServerState {
     List<String>? logs,
     String? error,
     bool clearError = false,
+    String? syncedServerId,
+    String? syncedServerName,
   }) {
     return WindowsLocalServerState(
       systemInfo: systemInfo ?? this.systemInfo,
@@ -143,6 +155,8 @@ class WindowsLocalServerState {
       pid: clearPid ? null : (pid ?? this.pid),
       logs: logs ?? this.logs,
       error: clearError ? null : (error ?? this.error),
+      syncedServerId: syncedServerId ?? this.syncedServerId,
+      syncedServerName: syncedServerName ?? this.syncedServerName,
     );
   }
 }

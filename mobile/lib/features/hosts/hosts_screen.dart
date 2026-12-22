@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/host_pairing.dart';
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/services/game_server_repository.dart';
@@ -104,6 +105,20 @@ class _HostsScreenState extends ConsumerState<HostsScreen> {
           content: Text(
             editing == null ? 'ホストを追加しました' : 'ホスト設定を更新しました',
           ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openPairingImportDialog() async {
+    final added = await showDialog<HostNode>(
+      context: context,
+      builder: (_) => const _ImportPairingDialog(),
+    );
+    if (added != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('「${added.name}」を登録して接続先に設定しました'),
         ),
       );
     }
@@ -267,10 +282,72 @@ class _HostsScreenState extends ConsumerState<HostsScreen> {
             return ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 96),
-              itemCount: hosts.length,
+              itemCount: hosts.length + 1,
               separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
-                final host = hosts[index];
+                if (index == 0) {
+                  return Card(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                      side: BorderSide(
+                        color: AppColors.primary.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(9),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.qr_code_scanner_rounded,
+                              color: AppColors.primary,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Windows PC と外出先から連携',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'Windows 版の連携コード（gameforge://pair）や Tailscale URL を貼り付けて追加できます。',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  onPressed: _openPairingImportDialog,
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  icon: const Icon(Icons.add_link_rounded, size: 16),
+                                  label: const Text('Windows 連携コードで追加'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                final host = hosts[index - 1];
                 final isActive = host.id == activeHost?.id;
                 final isPinging = _pingingHostIds.contains(host.id);
                 final isProtected = _isProtectedHost(host);
@@ -759,6 +836,177 @@ class _HostFormSheetState extends ConsumerState<_HostFormSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ImportPairingDialog extends ConsumerStatefulWidget {
+  const _ImportPairingDialog();
+
+  @override
+  ConsumerState<_ImportPairingDialog> createState() =>
+      _ImportPairingDialogState();
+}
+
+class _ImportPairingDialogState extends ConsumerState<_ImportPairingDialog> {
+  final TextEditingController _inputController = TextEditingController();
+  bool _saving = false;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    final parsed = HostPairingPayload.tryParse(_inputController.text);
+    if (parsed == null) {
+      setState(() {
+        _errorText =
+            '連携コード（gameforge://pair?...）または有効な URL / Tailscale IP を入力してください';
+      });
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+
+    try {
+      final host = await ref.read(hostsProvider.notifier).addHost(
+            name: parsed.name,
+            baseUrl: parsed.baseUrl,
+            region: parsed.region,
+            tags: parsed.tags,
+          );
+      await ref.read(activeHostIdProvider.notifier).setActiveHostId(host.id);
+      if (ref.read(appModeProvider) == AppMode.remote) {
+        await ref
+            .read(activeBaseUrlProvider.notifier)
+            .setBaseUrl(host.baseUrl);
+      }
+      if (mounted) {
+        Navigator.of(context).pop(host);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = e is ApiException ? e.message : e.toString();
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = HostPairingPayload.tryParse(_inputController.text);
+
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.qr_code_scanner_rounded, color: AppColors.primary, size: 20),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Windows 連携コードで追加',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Windows 版の「スマホ連携 QR / コード表示」でコピーした連携コード、または Tailscale IP（例: 100.84.19.72）や Cloudflare Tunnel URL を貼り付けてください。',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _inputController,
+                maxLines: 3,
+                minLines: 2,
+                enabled: !_saving,
+                onChanged: (_) => setState(() => _errorText = null),
+                decoration: const InputDecoration(
+                  labelText: '連携コード / URL / Tailscale IP',
+                  hintText: 'gameforge://pair?name=...&url=http://100.x.x.x:8080',
+                  isDense: true,
+                ),
+              ),
+              if (preview != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.bg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.running.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '登録プレビュー: ${preview.name}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.running,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        preview.baseUrl,
+                        style: AppTheme.consoleStyleWithColor(
+                          AppColors.textPrimary,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_errorText != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _errorText!,
+                  style: const TextStyle(fontSize: 12, color: AppColors.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('キャンセル'),
+        ),
+        FilledButton.icon(
+          onPressed: _saving ? null : _submit,
+          icon: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.add_link_rounded, size: 17),
+          label: const Text('連携して追加'),
+        ),
+      ],
     );
   }
 }

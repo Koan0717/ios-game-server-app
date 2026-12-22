@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/models/host_pairing.dart';
 import '../../core/models/minecraft_presets.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/services/windows_host_service.dart';
@@ -32,6 +34,7 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
   final TextEditingController _cmdController = TextEditingController();
   String _selectedVersionGroup = 'popular';
   bool _syncedControllers = false;
+  bool _syncing = false;
 
   static const List<int> _ramPresetsMb = [2048, 4096, 6144, 8192, 12288, 16384];
 
@@ -91,6 +94,48 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('$labelをコピーしました')));
+  }
+
+  Future<void> _syncToBackend({bool autoStart = false}) async {
+    if (_syncing) return;
+    _applyTextToConfig();
+    setState(() => _syncing = true);
+    try {
+      final created = await ref
+          .read(windowsStudioProvider.notifier)
+          .registerForRemoteControl(autoStart: autoStart);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              autoStart
+                  ? '「${created.name}」を登録して起動しました（スマホから遠隔操作できます）'
+                  : '「${created.name}」をバックエンドへ登録しました（スマホの「サーバー」タブで操作可能）',
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.error.withValues(alpha: 0.92),
+            content: Text('バックエンド登録に失敗しました: $e'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
+  Future<void> _openPairingDialog(WindowsSystemInfo sys) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _WindowsPairingDialog(systemInfo: sys),
+    );
   }
 
   @override
@@ -752,7 +797,353 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 14),
+
+          // 5. Smartphone Remote Control & Pairing QR Card
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+              side: BorderSide(
+                color: st.syncedServerId != null
+                    ? AppColors.running.withValues(alpha: 0.55)
+                    : AppColors.primary.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.phonelink_rounded, color: AppColors.primary, size: 20),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'スマホ遠隔操作・外出先連携',
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (st.syncedServerId != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.running.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            '同期済み',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.running,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    st.syncedServerId != null
+                        ? 'スマホ遠隔操作 同期済み: ${st.syncedServerName ?? cfg.serverName}（iOS / Android の「サーバー」タブから起動・停止・コンソール操作ができます）'
+                        : 'この構成（RAM・Java・MOD設定）を Go バックエンドへ登録すると、自宅の外からでも Tailscale / Cloudflare Tunnel 経由でスマホから操作できます。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: st.syncedServerId != null
+                          ? AppColors.running
+                          : AppColors.textSecondary,
+                      height: 1.4,
+                    ),
+                  ),
+                  if (sys.tailscaleIp.isNotEmpty || sys.lanIps.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        if (sys.tailscaleIp.isNotEmpty)
+                          Text(
+                            'Tailscale: http://${sys.tailscaleIp}:8080',
+                            style: AppTheme.consoleStyleWithColor(AppColors.running, fontSize: 11),
+                          ),
+                        if (sys.lanIps.isNotEmpty)
+                          Text(
+                            'LAN: http://${sys.lanIps.first}:8080',
+                            style: AppTheme.consoleStyleWithColor(AppColors.accent, fontSize: 11),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _syncing ? null : () => _syncToBackend(),
+                        icon: _syncing
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.cloud_upload_rounded, size: 18),
+                        label: const Text('バックエンドへ登録（スマホ遠隔操作）'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: _syncing
+                            ? null
+                            : () => _syncToBackend(autoStart: true),
+                        icon: const Icon(Icons.rocket_launch_rounded, size: 17),
+                        label: const Text('登録してすぐ起動'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _openPairingDialog(sys),
+                        icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                        label: const Text('スマホ連携 QR / コード表示'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _WindowsPairingDialog extends StatefulWidget {
+  const _WindowsPairingDialog({required this.systemInfo});
+
+  final WindowsSystemInfo systemInfo;
+
+  @override
+  State<_WindowsPairingDialog> createState() => _WindowsPairingDialogState();
+}
+
+class _WindowsPairingDialogState extends State<_WindowsPairingDialog> {
+  // 0: Tailscale (remote), 1: Home LAN, 2: Cloudflare / Custom
+  int _mode = 0;
+  late final TextEditingController _nameController;
+  late final TextEditingController _urlController;
+
+  @override
+  void initState() {
+    super.initState();
+    final sys = widget.systemInfo;
+    final defaultName = sys.hostname.trim().isNotEmpty
+        ? '自宅PC (${sys.hostname.trim()})'
+        : '自宅 Windows PC';
+    _nameController = TextEditingController(text: defaultName);
+    if (sys.tailscaleIp.isNotEmpty) {
+      _mode = 0;
+      _urlController =
+          TextEditingController(text: 'http://${sys.tailscaleIp}:8080');
+    } else if (sys.lanIps.isNotEmpty) {
+      _mode = 1;
+      _urlController =
+          TextEditingController(text: 'http://${sys.lanIps.first}:8080');
+    } else {
+      _mode = 0;
+      _urlController =
+          TextEditingController(text: 'http://100.x.x.x:8080');
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  void _selectMode(int mode) {
+    final sys = widget.systemInfo;
+    setState(() {
+      _mode = mode;
+      if (mode == 0) {
+        _urlController.text = sys.tailscaleIp.isNotEmpty
+            ? 'http://${sys.tailscaleIp}:8080'
+            : 'http://100.x.x.x:8080';
+      } else if (mode == 1) {
+        _urlController.text = sys.lanIps.isNotEmpty
+            ? 'http://${sys.lanIps.first}:8080'
+            : 'http://192.168.1.x:8080';
+      } else {
+        _urlController.text = 'https://gameforge.example.com';
+      }
+    });
+  }
+
+  HostPairingPayload get _payload {
+    final region = switch (_mode) {
+      0 => 'tailscale',
+      1 => 'home-lan',
+      _ => 'cloudflare',
+    };
+    final tags = switch (_mode) {
+      0 => const ['windows', 'tailscale'],
+      1 => const ['windows', 'lan'],
+      _ => const ['windows', 'tunnel'],
+    };
+    return HostPairingPayload(
+      name: _nameController.text.trim().isEmpty
+          ? '自宅 Windows PC'
+          : _nameController.text.trim(),
+      baseUrl: _urlController.text.trim(),
+      region: region,
+      tags: tags,
+      mode: 'native',
+    );
+  }
+
+  void _copy(String text, String label) {
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('$labelをコピーしました')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final payload = _payload;
+    final pairingUri = payload.toPairingUri();
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      backgroundColor: AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.qr_code_2_rounded, color: AppColors.primary, size: 22),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'スマホ連携 QR / コード',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: const Text('外出先 (Tailscale)'),
+                    selected: _mode == 0,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _selectMode(0),
+                  ),
+                  ChoiceChip(
+                    label: const Text('自宅 Wi-Fi (LAN)'),
+                    selected: _mode == 1,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _selectMode(1),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Cloudflare / カスタム'),
+                    selected: _mode == 2,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => _selectMode(2),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _nameController,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'スマホに表示するホスト名',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _urlController,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: '接続 URL',
+                  hintText: 'http://100.x.x.x:8080',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: QrImageView(
+                    data: pairingUri,
+                    version: QrVersions.auto,
+                    size: 180,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.bg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: SelectableText(
+                  pairingUri,
+                  style: AppTheme.consoleStyleWithColor(AppColors.textPrimary, fontSize: 11),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => _copy(pairingUri, '連携コード'),
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    label: const Text('連携コードをコピー'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _copy(_urlController.text.trim(), 'URL'),
+                    icon: const Icon(Icons.link_rounded, size: 16),
+                    label: const Text('URL をコピー'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '手順:\n'
+                '1. Windows とスマホに Tailscale を入れて同じアカウントでログイン（ポート開放不要）\n'
+                '2. 上の「連携コードをコピー」をスマホへ送る（または QR を読み取る）\n'
+                '3. スマホ版 GameForge の「ホスト」→「Windows 連携コードで追加」へ貼り付け',
+                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary, height: 1.45),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

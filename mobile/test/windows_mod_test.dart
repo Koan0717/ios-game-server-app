@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gameforge_app/core/models/host_pairing.dart';
 import 'package:gameforge_app/core/models/minecraft_presets.dart';
 import 'package:gameforge_app/core/providers/app_providers.dart';
 import 'package:gameforge_app/core/services/android_background_bridge.dart';
@@ -9,6 +10,7 @@ import 'package:gameforge_app/core/services/demo_backend_service.dart';
 import 'package:gameforge_app/core/services/storage_service.dart';
 import 'package:gameforge_app/core/services/windows_host_service_io.dart';
 import 'package:gameforge_app/core/theme/app_theme.dart';
+import 'package:gameforge_app/features/hosts/hosts_screen.dart';
 import 'package:gameforge_app/features/lan_room/lan_room_screen.dart';
 import 'package:gameforge_app/features/windows_studio/windows_studio_screen.dart';
 import 'package:gameforge_app/features/wizard/create_server_wizard_screen.dart';
@@ -297,6 +299,134 @@ void main() {
     await tester.tap(find.text('MOD / PC連携'));
     await tester.pumpAndSettle();
     expect(find.text('Java / MOD サーバーを作成 (PC / VPS)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('HostPairingPayload roundtrips gameforge://pair URI, JSON, URL, and bare Tailscale IP', () {
+    const payload = HostPairingPayload(
+      name: '自宅PC (Main)',
+      baseUrl: 'http://100.84.19.72:8080/',
+      region: 'tailscale',
+      tags: ['windows', 'tailscale'],
+      mode: 'native',
+    );
+    final uri = payload.toPairingUri();
+    expect(uri, startsWith('gameforge://pair?'));
+
+    final parsed = HostPairingPayload.tryParse(uri);
+    expect(parsed, isNotNull);
+    expect(parsed!.name, '自宅PC (Main)');
+    expect(parsed.baseUrl, 'http://100.84.19.72:8080');
+    expect(parsed.region, 'tailscale');
+    expect(parsed.tags, ['windows', 'tailscale']);
+
+    final fromBare = HostPairingPayload.tryParse('100.84.19.72');
+    expect(fromBare, isNotNull);
+    expect(fromBare!.baseUrl, 'http://100.84.19.72:8080');
+    expect(fromBare.region, 'tailscale');
+
+    final fromLan = HostPairingPayload.tryParse('http://192.168.1.24:8080');
+    expect(fromLan, isNotNull);
+    expect(fromLan!.region, 'home-lan');
+
+    final fromJson = HostPairingPayload.tryParse(
+      '{"name":"Home Win","baseUrl":"https://gf.example.com","region":"cloudflare"}',
+    );
+    expect(fromJson, isNotNull);
+    expect(fromJson!.name, 'Home Win');
+    expect(fromJson.baseUrl, 'https://gf.example.com');
+    expect(HostPairingPayload.tryParse('   '), isNull);
+  });
+
+  testWidgets('WindowsStudioScreen syncs server to backend and opens pairing QR dialog cleanly',
+      (WidgetTester tester) async {
+    _setViewport(tester, const Size(1280, 800));
+    final storage = StorageService.inMemory();
+    final repo = DemoGameServerRepository(enableLiveUpdates: false);
+    addTearDown(repo.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          storageServiceProvider.overrideWithValue(storage),
+          repositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const WindowsStudioScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scrollable = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
+    await tester.scrollUntilVisible(
+      find.text('バックエンドへ登録（スマホ遠隔操作）'),
+      250,
+      scrollable: scrollable.first,
+    );
+    await tester.ensureVisible(find.text('バックエンドへ登録（スマホ遠隔操作）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('バックエンドへ登録（スマホ遠隔操作）'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('スマホ遠隔操作 同期済み:'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('スマホ連携 QR / コード表示'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('スマホ連携 QR / コード表示'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('スマホ連携 QR / コード'), findsOneWidget);
+    expect(find.text('連携コードをコピー'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HostsScreen imports Windows pairing code cleanly at 390x844',
+      (WidgetTester tester) async {
+    _setViewport(tester, const Size(390, 844));
+    final storage = StorageService.inMemory();
+    final repo = DemoGameServerRepository(enableLiveUpdates: false);
+    addTearDown(repo.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          storageServiceProvider.overrideWithValue(storage),
+          repositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const HostsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Windows 連携コードで追加'), findsOneWidget);
+    await tester.tap(find.text('Windows 連携コードで追加'));
+    await tester.pumpAndSettle();
+
+    const uri =
+        'gameforge://pair?name=HomeWinPC&url=http%3A%2F%2F100.84.19.72%3A8080&region=tailscale&mode=native';
+    await tester.enterText(find.byType(TextField).first, uri);
+    await tester.pumpAndSettle();
+
+    expect(find.text('登録プレビュー: HomeWinPC'), findsOneWidget);
+    await tester.tap(find.text('連携して追加'));
+    await tester.pumpAndSettle();
+
+    final scrollable = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
+    await tester.scrollUntilVisible(
+      find.text('HomeWinPC'),
+      250,
+      scrollable: scrollable.first,
+    );
+    expect(find.text('HomeWinPC'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

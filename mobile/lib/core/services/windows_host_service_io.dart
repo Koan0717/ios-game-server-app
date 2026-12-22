@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../models/host_pairing.dart';
 import '../models/minecraft_presets.dart';
 import 'windows_host_service_stub.dart'
     show WindowsLocalServerConfig, WindowsSystemInfo;
@@ -71,12 +72,36 @@ class WindowsHostService {
         ? r'C:\GameForgeServers'
         : '${Platform.environment['HOME'] ?? '/tmp'}/GameForgeServers';
 
+    var hostname = '';
+    final lanIps = <String>[];
+    var tailscaleIp = '';
+    try {
+      hostname = Platform.localHostname;
+      final ifaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      for (final iface in ifaces) {
+        for (final addr in iface.addresses) {
+          final ip = addr.address.trim();
+          if (HostPairingPayload.isTailscaleIpv4(ip)) {
+            if (tailscaleIp.isEmpty) tailscaleIp = ip;
+          } else if (HostPairingPayload.isPrivateIpv4(ip)) {
+            if (!lanIps.contains(ip)) lanIps.add(ip);
+          }
+        }
+      }
+    } catch (_) {}
+
     return WindowsSystemInfo(
       osName: '${Platform.operatingSystem} (${Platform.operatingSystemVersion.split('\n').first})',
       cpuCores: cores,
       totalMemoryMb: totalMb,
       freeMemoryMb: freeMb,
       detectedJavas: javas,
+      hostname: hostname,
+      lanIps: lanIps,
+      tailscaleIp: tailscaleIp,
       defaultServerRoot: defaultRoot,
       isWindows: isWin,
       supportsLocalFiles: true,

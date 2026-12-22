@@ -1428,4 +1428,67 @@ class WindowsStudioNotifier extends Notifier<WindowsLocalServerState> {
     await _service?.stopLocalServer();
     state = state.copyWith(isRunning: false, clearPid: true);
   }
+
+  /// Registers the currently configured Windows Studio server into the active
+  /// backend (`serversProvider`) so iOS/Android can control it remotely.
+  Future<GameServer> registerForRemoteControl({bool autoStart = false}) async {
+    final cfg = state.config;
+    final activeHost = ref.read(activeHostProvider);
+    final envVars = <String, String>{
+      'EULA': 'TRUE',
+      'TYPE': cfg.modLoader.envValue,
+      'VERSION': cfg.mcVersion.trim().isEmpty ? '1.21.4' : cfg.mcVersion.trim(),
+      'JAVA_VERSION': cfg.javaVersion.majorVersion,
+      'MEMORY_MIN_MB': '${cfg.memoryMinMb}',
+      'USE_AIKAR_FLAGS': '${cfg.useAikarFlags}',
+      'JAVA_PATH': cfg.javaPath.trim().isEmpty ? 'java' : cfg.javaPath.trim(),
+    };
+    if (cfg.loaderVersion.trim().isNotEmpty) {
+      envVars['MOD_LOADER_VERSION'] = cfg.loaderVersion.trim();
+    }
+    if (cfg.modrinthSlugs.trim().isNotEmpty) {
+      envVars['MODRINTH_PROJECTS'] = cfg.modrinthSlugs.trim();
+    }
+
+    final req = CreateServerRequest(
+      name: cfg.serverName.trim().isEmpty
+          ? 'GameForge Windows Server'
+          : cfg.serverName.trim(),
+      templateId: 'minecraft-java',
+      hostId: activeHost?.id,
+      port: cfg.port,
+      maxPlayers: cfg.maxPlayers,
+      memoryLimitMb: cfg.memoryMaxMb,
+      cpuLimitCores: cfg.cpuCoresLimit.toDouble(),
+      dockerTag: cfg.javaVersion.dockerTag,
+      envVars: envVars,
+      properties: <String, String>{
+        'motd': cfg.serverName.trim().isEmpty
+            ? 'GameForge Windows Server'
+            : cfg.serverName.trim(),
+        'server-port': '${cfg.port}',
+        'max-players': '${cfg.maxPlayers}',
+      },
+    );
+
+    final created = await ref.read(serversProvider.notifier).createServer(req);
+    if (autoStart) {
+      await ref.read(serversProvider.notifier).startServer(created.id);
+    }
+
+    final logLine = autoStart
+        ? '[Remote Sync] バックエンドへ登録・起動しました: ${created.name} (ID: ${created.id})'
+        : '[Remote Sync] バックエンドへ登録しました: ${created.name} (ID: ${created.id}) — スマホの「サーバー」タブから遠隔操作できます';
+    final nextLogs = [...state.logs, logLine];
+    if (nextLogs.length > 200) {
+      nextLogs.removeRange(0, nextLogs.length - 200);
+    }
+    state = state.copyWith(
+      syncedServerId: created.id,
+      syncedServerName: created.name,
+      logs: nextLogs,
+      clearError: true,
+    );
+    return created;
+  }
 }
