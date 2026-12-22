@@ -3,14 +3,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gameforge_app/core/models/models.dart';
 import 'package:gameforge_app/core/providers/app_providers.dart';
 import 'package:gameforge_app/core/services/demo_backend_service.dart';
+import 'package:gameforge_app/core/services/game_server_repository.dart';
 import 'package:gameforge_app/core/services/storage_service.dart';
 import 'package:gameforge_app/core/theme/app_theme.dart';
+import 'package:gameforge_app/core/utils/command_failure.dart';
 import 'package:gameforge_app/features/lan_room/lan_room_screen.dart';
 import 'package:gameforge_app/features/server_detail/server_detail_screen.dart';
 import 'package:gameforge_app/features/server_detail/widgets/metrics_chart.dart';
 import 'package:gameforge_app/features/server_detail/widgets/qr_share_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
+class _FailingCommandRepository extends DemoGameServerRepository {
+  _FailingCommandRepository() : super(enableLiveUpdates: false);
+
+  @override
+  Future<CommandResult> sendCommand(String id, String command) async {
+    throw const ApiException(409, 'server is not running');
+  }
+}
 
 class _WebStubLanNotifier extends LocalLanServerNotifier {
   @override
@@ -183,6 +194,52 @@ void main() {
     await tester.pump();
     final fieldWidget = tester.widget<TextField>(input);
     expect(fieldWidget.controller?.text, 'help');
+  });
+
+  testWidgets('ServerDetailScreen console keeps a failed command visible',
+      (WidgetTester tester) async {
+    _usePhoneViewport(tester);
+    final storage = await _createLoggedInDemoStorage();
+    final repo = _FailingCommandRepository();
+    addTearDown(repo.dispose);
+
+    await _pumpApp(
+      tester,
+      home: const ServerDetailScreen(serverId: 'srv_mc_survival'),
+      storage: storage,
+      repo: repo,
+    );
+    await tester.tap(find.text('コンソール'));
+    await tester.pumpAndSettle();
+
+    final input = find.byType(TextField);
+    await tester.enterText(input, 'say hello');
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+
+    // Failure is written into the console (command + reason with status code)...
+    expect(find.textContaining('コマンド失敗: say hello'), findsOneWidget);
+    expect(find.textContaining('HTTP 409: server is not running'), findsWidgets);
+    // ...a snack bar is shown...
+    expect(find.textContaining('コマンド送信エラー'), findsOneWidget);
+    // ...and the typed command is restored for a retry.
+    expect(tester.widget<TextField>(input).controller?.text, 'say hello');
+  });
+
+  test('describeCommandFailure formats status code and message', () {
+    expect(
+      describeCommandFailure(const ApiException(409, 'server is not running')),
+      'HTTP 409: server is not running',
+    );
+    expect(
+      describeCommandFailure(const ApiException(0, 'ネットワークエラー: refused')),
+      'ネットワークエラー: refused',
+    );
+    expect(describeCommandFailure(StateError('boom')), contains('boom'));
+    final entry = commandFailureEntry('stop', const ApiException(500, 'x'));
+    expect(entry.level, 'error');
+    expect(entry.message, contains('stop'));
+    expect(entry.message, contains('HTTP 500: x'));
   });
 
   testWidgets('ServerDetailScreen config tab toggles whitelist, adds player, and saves',

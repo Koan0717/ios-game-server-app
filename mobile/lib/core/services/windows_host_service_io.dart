@@ -293,8 +293,12 @@ class WindowsHostService {
       _log('[注意] 起動中のローカルプロセスがありません');
       return;
     }
-    proc.stdin.writeln(trimmed);
-    await proc.stdin.flush();
+    try {
+      proc.stdin.writeln(trimmed);
+      await proc.stdin.flush();
+    } catch (e) {
+      _log('[エラー] コマンド送信失敗: $trimmed ($e)');
+    }
   }
 
   Future<void> stopLocalServer() async {
