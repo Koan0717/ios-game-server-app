@@ -396,20 +396,83 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"config": srv.Config})
 }
 
+// configUpdateRequest is the PUT /config body. Every field is a pointer (or a
+// map/slice, which decodes to nil when omitted) so omitted fields can be told
+// apart from fields explicitly set to an empty/zero value.
+type configUpdateRequest struct {
+	Properties       map[string]string `json:"properties"`
+	EnvVars          map[string]string `json:"envVars"`
+	VolumeMounts     []string          `json:"volumeMounts"`
+	StartupCommand   *string           `json:"startupCommand"`
+	WhitelistEnabled *bool             `json:"whitelistEnabled"`
+	Whitelist        []string          `json:"whitelist"`
+	AutoSleep        *struct {
+		Enabled         *bool `json:"enabled"`
+		IdleMinutes     *int  `json:"idleMinutes"`
+		ScheduleEnabled *bool `json:"scheduleEnabled"`
+		SleepStartHour  *int  `json:"sleepStartHour"`
+		SleepEndHour    *int  `json:"sleepEndHour"`
+	} `json:"autoSleep"`
+}
+
+// apply overlays only the fields present in the request onto cfg. A field sent
+// as an empty value ({} / [] / "" / false) clears it; an omitted or null field
+// keeps the current value.
+func (r configUpdateRequest) apply(cfg *models.ServerConfig) {
+	if r.Properties != nil {
+		cfg.Properties = r.Properties
+	}
+	if r.EnvVars != nil {
+		cfg.EnvVars = r.EnvVars
+	}
+	if r.VolumeMounts != nil {
+		cfg.VolumeMounts = r.VolumeMounts
+	}
+	if r.StartupCommand != nil {
+		cfg.StartupCommand = *r.StartupCommand
+	}
+	if r.WhitelistEnabled != nil {
+		cfg.WhitelistEnabled = *r.WhitelistEnabled
+	}
+	if r.Whitelist != nil {
+		cfg.Whitelist = r.Whitelist
+	}
+	if a := r.AutoSleep; a != nil {
+		if a.Enabled != nil {
+			cfg.AutoSleep.Enabled = *a.Enabled
+		}
+		if a.IdleMinutes != nil {
+			cfg.AutoSleep.IdleMinutes = *a.IdleMinutes
+		}
+		if a.ScheduleEnabled != nil {
+			cfg.AutoSleep.ScheduleEnabled = *a.ScheduleEnabled
+		}
+		if a.SleepStartHour != nil {
+			cfg.AutoSleep.SleepStartHour = *a.SleepStartHour
+		}
+		if a.SleepEndHour != nil {
+			cfg.AutoSleep.SleepEndHour = *a.SleepEndHour
+		}
+	}
+}
+
 func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var cfg models.ServerConfig
-	if err := decodeJSON(r, &cfg); err != nil {
+	var req configUpdateRequest
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON payload")
 		return
 	}
-	cfg = models.CloneServerConfig(cfg)
 
 	updated, err := s.store.UpdateServer(id, func(cur *models.GameServer) {
-		cur.Config = cfg
-		if mp, ok := cfg.Properties["max-players"]; ok {
-			if n, err := strconv.Atoi(mp); err == nil && n > 0 {
-				cur.MaxPlayers = n
+		cfg := models.CloneServerConfig(cur.Config)
+		req.apply(&cfg)
+		cur.Config = models.CloneServerConfig(cfg)
+		if req.Properties != nil {
+			if mp, ok := req.Properties["max-players"]; ok {
+				if n, err := strconv.Atoi(mp); err == nil && n > 0 {
+					cur.MaxPlayers = n
+				}
 			}
 		}
 	})
