@@ -267,6 +267,68 @@ type ConsoleEvent struct {
 	Status  string           `json:"status,omitempty"`
 }
 
+// CloudVpsRegion describes an available dedicated VPS region for Method A brokerage.
+type CloudVpsRegion struct {
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	Country  string `json:"country"`
+	PingHint string `json:"pingHint"`
+}
+
+// CloudVpsPlan describes a 1-to-1 dedicated VPS plan offered by GameForge (Method A).
+type CloudVpsPlan struct {
+	ID                 string  `json:"id"`
+	Name               string  `json:"name"`
+	Provider           string  `json:"provider"`
+	ProviderPlanCode   string  `json:"providerPlanCode"`
+	VCPU               int     `json:"vcpu"`
+	MemoryGb           int     `json:"memoryGb"`
+	StorageGb          int     `json:"storageGb"`
+	BandwidthTb        int     `json:"bandwidthTb"`
+	RecommendedPlayers string  `json:"recommendedPlayers"`
+	WholesaleUsd       float64 `json:"wholesaleUsd"`
+	RetailJpy          int     `json:"retailJpy"`
+	MarginJpy          int     `json:"marginJpy"`
+	MarginPercent      float64 `json:"marginPercent"`
+	RecommendedFor     string  `json:"recommendedFor"`
+}
+
+// CloudVpsInstance represents a provisioned dedicated VPS instance linked to a GameForge host and server.
+type CloudVpsInstance struct {
+	ID               string    `json:"id"`
+	UserID           string    `json:"userId"`
+	Name             string    `json:"name"`
+	Provider         string    `json:"provider"`
+	ProviderMode     string    `json:"providerMode"` // "live" | "simulated"
+	ExternalID       string    `json:"externalId"`
+	PlanID           string    `json:"planId"`
+	PlanName         string    `json:"planName"`
+	Region           string    `json:"region"`
+	RegionName       string    `json:"regionName"`
+	TemplateID       string    `json:"templateId"`
+	TemplateName     string    `json:"templateName"`
+	Status           string    `json:"status"` // "provisioning" | "active" | "stopped" | "suspended" | "terminated"
+	IPv4             string    `json:"ipv4"`
+	Hostname         string    `json:"hostname"`
+	GamePort         int       `json:"gamePort"`
+	ConnectAddress   string    `json:"connectAddress"`
+	HostNodeID       string    `json:"hostNodeId"`
+	ServerID         string    `json:"serverId"`
+	VCPU             int       `json:"vcpu"`
+	MemoryGb         int       `json:"memoryGb"`
+	StorageGb        int       `json:"storageGb"`
+	WholesaleUsd     float64   `json:"wholesaleUsd"`
+	RetailJpy        int       `json:"retailJpy"`
+	MarginJpy        int       `json:"marginJpy"`
+	BillingChannel   string    `json:"billingChannel"` // "stripe_web" | "apple_iap" | "google_play"
+	BillingStatus    string    `json:"billingStatus"`  // "active" | "past_due" | "canceled"
+	NextBillingAt    time.Time `json:"nextBillingAt"`
+	SshDisabled      bool      `json:"sshDisabled"`
+	CloudInitPreview string    `json:"cloudInitPreview"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `json:"updatedAt"`
+}
+
 // CloneServerConfig returns a deep copy with non-nil slices and maps.
 func CloneServerConfig(cfg ServerConfig) ServerConfig {
 	out := cfg

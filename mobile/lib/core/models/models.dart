@@ -1841,3 +1841,393 @@ class ServerContentSnapshot {
   }
 }
 
+class CloudVpsRegion {
+  const CloudVpsRegion({
+    required this.code,
+    required this.name,
+    required this.country,
+    required this.pingHint,
+  });
+
+  final String code;
+  final String name;
+  final String country;
+  final String pingHint;
+
+  factory CloudVpsRegion.fromJson(Map<String, dynamic> json) {
+    return CloudVpsRegion(
+      code: _asString(json['code']),
+      name: _asString(json['name']),
+      country: _asString(json['country']),
+      pingHint: _asString(json['pingHint']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'code': code,
+    'name': name,
+    'country': country,
+    'pingHint': pingHint,
+  };
+}
+
+class CloudVpsPlan {
+  const CloudVpsPlan({
+    required this.id,
+    required this.name,
+    required this.provider,
+    required this.providerPlanCode,
+    required this.vcpu,
+    required this.memoryGb,
+    required this.storageGb,
+    required this.bandwidthTb,
+    required this.recommendedPlayers,
+    required this.wholesaleUsd,
+    required this.retailJpy,
+    required this.marginJpy,
+    required this.marginPercent,
+    required this.recommendedFor,
+  });
+
+  final String id;
+  final String name;
+  final String provider;
+  final String providerPlanCode;
+  final int vcpu;
+  final int memoryGb;
+  final int storageGb;
+  final int bandwidthTb;
+  final String recommendedPlayers;
+  final double wholesaleUsd;
+  final int retailJpy;
+  final int marginJpy;
+  final double marginPercent;
+  final String recommendedFor;
+
+  factory CloudVpsPlan.fromJson(Map<String, dynamic> json) {
+    return CloudVpsPlan(
+      id: _asString(json['id']),
+      name: _asString(json['name']),
+      provider: _asString(json['provider'], 'simulated'),
+      providerPlanCode: _asString(json['providerPlanCode']),
+      vcpu: _asInt(json['vcpu']),
+      memoryGb: _asInt(json['memoryGb']),
+      storageGb: _asInt(json['storageGb']),
+      bandwidthTb: _asInt(json['bandwidthTb']),
+      recommendedPlayers: _asString(json['recommendedPlayers']),
+      wholesaleUsd: _asDouble(json['wholesaleUsd']),
+      retailJpy: _asInt(json['retailJpy']),
+      marginJpy: _asInt(json['marginJpy']),
+      marginPercent: _asDouble(json['marginPercent']),
+      recommendedFor: _asString(json['recommendedFor']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'provider': provider,
+    'providerPlanCode': providerPlanCode,
+    'vcpu': vcpu,
+    'memoryGb': memoryGb,
+    'storageGb': storageGb,
+    'bandwidthTb': bandwidthTb,
+    'recommendedPlayers': recommendedPlayers,
+    'wholesaleUsd': wholesaleUsd,
+    'retailJpy': retailJpy,
+    'marginJpy': marginJpy,
+    'marginPercent': marginPercent,
+    'recommendedFor': recommendedFor,
+  };
+}
+
+class CloudVpsCatalog {
+  const CloudVpsCatalog({
+    required this.method,
+    required this.provider,
+    required this.providerMode,
+    required this.billingMode,
+    required this.fxUsdJpy,
+    required this.maxActivePerUser,
+    required this.regions,
+    required this.plans,
+  });
+
+  final String method;
+  final String provider;
+  final String providerMode;
+  final String billingMode;
+  final double fxUsdJpy;
+  final int maxActivePerUser;
+  final List<CloudVpsRegion> regions;
+  final List<CloudVpsPlan> plans;
+
+  bool get isLiveProvider => providerMode == 'live';
+
+  factory CloudVpsCatalog.fromJson(Map<String, dynamic> json) {
+    final rawRegions = json['regions'];
+    final rawPlans = json['plans'];
+    return CloudVpsCatalog(
+      method: _asString(json['method'], 'method_a_dedicated_vps'),
+      provider: _asString(json['provider'], 'simulated'),
+      providerMode: _asString(json['providerMode'], 'simulated'),
+      billingMode: _asString(json['billingMode'], 'simulated'),
+      fxUsdJpy: _asDouble(json['fxUsdJpy'], 155),
+      maxActivePerUser: _asInt(json['maxActivePerUser'], 5),
+      regions: rawRegions is List
+          ? rawRegions
+                .whereType<Map>()
+                .map((e) => CloudVpsRegion.fromJson(e.cast<String, dynamic>()))
+                .toList()
+          : const [],
+      plans: rawPlans is List
+          ? rawPlans
+                .whereType<Map>()
+                .map((e) => CloudVpsPlan.fromJson(e.cast<String, dynamic>()))
+                .toList()
+          : const [],
+    );
+  }
+}
+
+class CloudVpsInstance {
+  const CloudVpsInstance({
+    required this.id,
+    required this.userId,
+    required this.name,
+    required this.provider,
+    required this.providerMode,
+    required this.externalId,
+    required this.planId,
+    required this.planName,
+    required this.region,
+    required this.regionName,
+    required this.templateId,
+    required this.templateName,
+    required this.status,
+    required this.ipv4,
+    required this.hostname,
+    required this.gamePort,
+    required this.connectAddress,
+    required this.hostNodeId,
+    required this.serverId,
+    required this.vcpu,
+    required this.memoryGb,
+    required this.storageGb,
+    required this.wholesaleUsd,
+    required this.retailJpy,
+    required this.marginJpy,
+    required this.billingChannel,
+    required this.billingStatus,
+    required this.nextBillingAt,
+    required this.sshDisabled,
+    required this.cloudInitPreview,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String userId;
+  final String name;
+  final String provider;
+  final String providerMode;
+  final String externalId;
+  final String planId;
+  final String planName;
+  final String region;
+  final String regionName;
+  final String templateId;
+  final String templateName;
+  final String status;
+  final String ipv4;
+  final String hostname;
+  final int gamePort;
+  final String connectAddress;
+  final String hostNodeId;
+  final String serverId;
+  final int vcpu;
+  final int memoryGb;
+  final int storageGb;
+  final double wholesaleUsd;
+  final int retailJpy;
+  final int marginJpy;
+  final String billingChannel;
+  final String billingStatus;
+  final DateTime nextBillingAt;
+  final bool sshDisabled;
+  final String cloudInitPreview;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  bool get isActive => status == 'active';
+  bool get isSuspended => status == 'suspended';
+
+  factory CloudVpsInstance.fromJson(Map<String, dynamic> json) {
+    return CloudVpsInstance(
+      id: _asString(json['id']),
+      userId: _asString(json['userId']),
+      name: _asString(json['name']),
+      provider: _asString(json['provider'], 'simulated'),
+      providerMode: _asString(json['providerMode'], 'simulated'),
+      externalId: _asString(json['externalId']),
+      planId: _asString(json['planId']),
+      planName: _asString(json['planName']),
+      region: _asString(json['region']),
+      regionName: _asString(json['regionName']),
+      templateId: _asString(json['templateId']),
+      templateName: _asString(json['templateName']),
+      status: _asString(json['status'], 'stopped'),
+      ipv4: _asString(json['ipv4']),
+      hostname: _asString(json['hostname']),
+      gamePort: _asInt(json['gamePort'], 25565),
+      connectAddress: _asString(json['connectAddress']),
+      hostNodeId: _asString(json['hostNodeId']),
+      serverId: _asString(json['serverId']),
+      vcpu: _asInt(json['vcpu']),
+      memoryGb: _asInt(json['memoryGb']),
+      storageGb: _asInt(json['storageGb']),
+      wholesaleUsd: _asDouble(json['wholesaleUsd']),
+      retailJpy: _asInt(json['retailJpy']),
+      marginJpy: _asInt(json['marginJpy']),
+      billingChannel: _asString(json['billingChannel'], 'stripe_web'),
+      billingStatus: _asString(json['billingStatus'], 'active'),
+      nextBillingAt: _asDateTime(json['nextBillingAt']),
+      sshDisabled: _asBool(json['sshDisabled'], true),
+      cloudInitPreview: _asString(json['cloudInitPreview']),
+      createdAt: _asDateTime(json['createdAt']),
+      updatedAt: _asDateTime(json['updatedAt']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'userId': userId,
+    'name': name,
+    'provider': provider,
+    'providerMode': providerMode,
+    'externalId': externalId,
+    'planId': planId,
+    'planName': planName,
+    'region': region,
+    'regionName': regionName,
+    'templateId': templateId,
+    'templateName': templateName,
+    'status': status,
+    'ipv4': ipv4,
+    'hostname': hostname,
+    'gamePort': gamePort,
+    'connectAddress': connectAddress,
+    'hostNodeId': hostNodeId,
+    'serverId': serverId,
+    'vcpu': vcpu,
+    'memoryGb': memoryGb,
+    'storageGb': storageGb,
+    'wholesaleUsd': wholesaleUsd,
+    'retailJpy': retailJpy,
+    'marginJpy': marginJpy,
+    'billingChannel': billingChannel,
+    'billingStatus': billingStatus,
+    'nextBillingAt': nextBillingAt.toUtc().toIso8601String(),
+    'sshDisabled': sshDisabled,
+    'cloudInitPreview': cloudInitPreview,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+  };
+
+  CloudVpsInstance copyWith({
+    String? status,
+    String? billingStatus,
+    DateTime? updatedAt,
+  }) {
+    return CloudVpsInstance(
+      id: id,
+      userId: userId,
+      name: name,
+      provider: provider,
+      providerMode: providerMode,
+      externalId: externalId,
+      planId: planId,
+      planName: planName,
+      region: region,
+      regionName: regionName,
+      templateId: templateId,
+      templateName: templateName,
+      status: status ?? this.status,
+      ipv4: ipv4,
+      hostname: hostname,
+      gamePort: gamePort,
+      connectAddress: connectAddress,
+      hostNodeId: hostNodeId,
+      serverId: serverId,
+      vcpu: vcpu,
+      memoryGb: memoryGb,
+      storageGb: storageGb,
+      wholesaleUsd: wholesaleUsd,
+      retailJpy: retailJpy,
+      marginJpy: marginJpy,
+      billingChannel: billingChannel,
+      billingStatus: billingStatus ?? this.billingStatus,
+      nextBillingAt: nextBillingAt,
+      sshDisabled: sshDisabled,
+      cloudInitPreview: cloudInitPreview,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
+
+class CloudVpsOrderRequest {
+  const CloudVpsOrderRequest({
+    required this.name,
+    required this.planId,
+    required this.region,
+    required this.templateId,
+    this.billingChannel = 'stripe_web',
+    this.autoStart = true,
+  });
+
+  final String name;
+  final String planId;
+  final String region;
+  final String templateId;
+  final String billingChannel;
+  final bool autoStart;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'planId': planId,
+    'region': region,
+    'templateId': templateId,
+    'billingChannel': billingChannel,
+    'autoStart': autoStart,
+  };
+}
+
+class CloudVpsOrderResult {
+  const CloudVpsOrderResult({
+    required this.instance,
+    required this.host,
+    required this.server,
+    required this.checkoutMode,
+  });
+
+  final CloudVpsInstance instance;
+  final HostNode host;
+  final GameServer server;
+  final String checkoutMode;
+
+  factory CloudVpsOrderResult.fromJson(Map<String, dynamic> json) {
+    return CloudVpsOrderResult(
+      instance: CloudVpsInstance.fromJson(
+        (json['instance'] as Map?)?.cast<String, dynamic>() ?? const {},
+      ),
+      host: HostNode.fromJson(
+        (json['host'] as Map?)?.cast<String, dynamic>() ?? const {},
+      ),
+      server: GameServer.fromJson(
+        (json['server'] as Map?)?.cast<String, dynamic>() ?? const {},
+      ),
+      checkoutMode: _asString(json['checkoutMode'], 'simulated'),
+    );
+  }
+}
