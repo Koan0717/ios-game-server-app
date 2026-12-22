@@ -3,14 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../cloud_vps/cloud_vps_screen.dart';
 import '../hosts/hosts_screen.dart';
 import '../lan_room/lan_room_screen.dart';
 import '../settings/settings_screen.dart';
 import '../windows_studio/windows_studio_screen.dart';
 import 'dashboard_screen.dart';
 
-/// Main authenticated shell with 4-destination bottom [NavigationBar] on mobile/Web
-/// and a 5-destination [NavigationRail] including Windows Server Studio on Windows desktop.
+/// Main authenticated shell with 5-destination bottom [NavigationBar] on mobile/Web
+/// and a 6-destination [NavigationRail] including Windows Server Studio on Windows desktop.
 class HomeShell extends ConsumerWidget {
   const HomeShell({super.key});
 
@@ -24,7 +25,7 @@ class HomeShell extends ConsumerWidget {
     }
 
     if (isWindowsDesktop) {
-      final safeIndex = selectedIndex.clamp(0, 4);
+      final safeIndex = selectedIndex.clamp(0, 5);
       return Scaffold(
         body: Row(
           children: [
@@ -49,6 +50,11 @@ class HomeShell extends ConsumerWidget {
                   label: Text('端末サーバー'),
                 ),
                 NavigationRailDestination(
+                  icon: Icon(Icons.cloud_outlined),
+                  selectedIcon: Icon(Icons.cloud_rounded),
+                  label: Text('クラウドVPS'),
+                ),
+                NavigationRailDestination(
                   icon: Icon(Icons.hub_outlined),
                   selectedIcon: Icon(Icons.hub_rounded),
                   label: Text('ホスト'),
@@ -66,8 +72,9 @@ class HomeShell extends ConsumerWidget {
                 index: safeIndex,
                 children: [
                   const WindowsStudioScreen(),
-                  DashboardScreen(onOpenHostsTab: () => selectTab(3)),
+                  DashboardScreen(onOpenHostsTab: () => selectTab(4)),
                   const LanRoomScreen(),
+                  const CloudVpsScreen(),
                   const HostsScreen(),
                   const SettingsScreen(),
                 ],
@@ -78,13 +85,14 @@ class HomeShell extends ConsumerWidget {
       );
     }
 
-    final mobileIndex = selectedIndex.clamp(0, 3);
+    final mobileIndex = selectedIndex.clamp(0, 4);
     return Scaffold(
       body: IndexedStack(
         index: mobileIndex,
         children: [
-          DashboardScreen(onOpenHostsTab: () => selectTab(2)),
+          DashboardScreen(onOpenHostsTab: () => selectTab(3)),
           const LanRoomScreen(),
+          const CloudVpsScreen(),
           const HostsScreen(),
           const SettingsScreen(),
         ],
@@ -102,6 +110,11 @@ class HomeShell extends ConsumerWidget {
             icon: Icon(Icons.wifi_tethering_outlined),
             selectedIcon: Icon(Icons.wifi_tethering_rounded),
             label: '端末サーバー',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.cloud_outlined),
+            selectedIcon: Icon(Icons.cloud_rounded),
+            label: 'クラウドVPS',
           ),
           NavigationDestination(
             icon: Icon(Icons.hub_outlined),

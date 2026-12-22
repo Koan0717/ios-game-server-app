@@ -22,9 +22,15 @@ type Config struct {
 	PublicScheme      string // "http" | "https"
 	TunnelPortMin     int
 	TunnelPortMax     int
-	DockerSock        string
-	SeedSampleServers bool
-	WebDir            string
+	DockerSock          string
+	SeedSampleServers   bool
+	WebDir              string
+	VPSProvider         string  // "simulated" | "vultr" | "hetzner" | "digitalocean"
+	VPSAPIKey           string
+	StripeSecretKey     string
+	StripeWebhookSecret string
+	VPSMarginPercent    int
+	VPSFxUsdJpy         float64
 }
 
 // Load reads configuration from environment variables with safe defaults and
@@ -50,6 +56,34 @@ func Load() (*Config, error) {
 	seedSamples, _ := strconv.ParseBool(envOrDefault("SEED_SAMPLE_SERVERS", "false"))
 	webDir := strings.TrimSpace(os.Getenv("WEB_DIR"))
 
+	vpsProvider := strings.ToLower(envOrDefault("VPS_PROVIDER", "simulated"))
+	switch vpsProvider {
+	case "simulated", "vultr", "hetzner", "digitalocean":
+	default:
+		vpsProvider = "simulated"
+	}
+	vpsAPIKey := strings.TrimSpace(os.Getenv("VPS_API_KEY"))
+	if vpsAPIKey == "" {
+		switch vpsProvider {
+		case "vultr":
+			vpsAPIKey = strings.TrimSpace(os.Getenv("VULTR_API_KEY"))
+		case "hetzner":
+			vpsAPIKey = strings.TrimSpace(os.Getenv("HETZNER_API_TOKEN"))
+		case "digitalocean":
+			vpsAPIKey = strings.TrimSpace(os.Getenv("DIGITALOCEAN_TOKEN"))
+		}
+	}
+	stripeSecretKey := strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY"))
+	stripeWebhookSecret := strings.TrimSpace(os.Getenv("STRIPE_WEBHOOK_SECRET"))
+	vpsMarginPercent, err := strconv.Atoi(envOrDefault("VPS_MARGIN_PERCENT", "35"))
+	if err != nil || vpsMarginPercent < 0 {
+		vpsMarginPercent = 35
+	}
+	vpsFxUsdJpy, err := strconv.ParseFloat(envOrDefault("VPS_FX_USD_JPY", "155"), 64)
+	if err != nil || vpsFxUsdJpy <= 0 {
+		vpsFxUsdJpy = 155
+	}
+
 	for _, dir := range []string{
 		dataDir,
 		filepath.Join(dataDir, "servers"),
@@ -70,17 +104,23 @@ func Load() (*Config, error) {
 	}
 
 	return &Config{
-		Port:              port,
-		DataDir:           dataDir,
-		JWTSecret:         jwtSecret,
-		RuntimeMode:       runtimeMode,
-		PublicHost:        publicHost,
-		PublicScheme:      publicScheme,
-		TunnelPortMin:     tunnelPortMin,
-		TunnelPortMax:     tunnelPortMax,
-		DockerSock:        dockerSock,
-		SeedSampleServers: seedSamples,
-		WebDir:            webDir,
+		Port:                port,
+		DataDir:             dataDir,
+		JWTSecret:           jwtSecret,
+		RuntimeMode:         runtimeMode,
+		PublicHost:          publicHost,
+		PublicScheme:        publicScheme,
+		TunnelPortMin:       tunnelPortMin,
+		TunnelPortMax:       tunnelPortMax,
+		DockerSock:          dockerSock,
+		SeedSampleServers:   seedSamples,
+		WebDir:              webDir,
+		VPSProvider:         vpsProvider,
+		VPSAPIKey:           vpsAPIKey,
+		StripeSecretKey:     stripeSecretKey,
+		StripeWebhookSecret: stripeWebhookSecret,
+		VPSMarginPercent:    vpsMarginPercent,
+		VPSFxUsdJpy:         vpsFxUsdJpy,
 	}, nil
 }
 
