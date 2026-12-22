@@ -6,6 +6,7 @@ import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/services/game_server_repository.dart';
 import '../../core/theme/app_theme.dart';
+import 'package:gameforge_app/core/utils/ascii_input.dart';
 
 /// Host node management screen supporting selection, ping checks, and CRUD modals.
 class HostsScreen extends ConsumerStatefulWidget {
@@ -755,10 +756,12 @@ class _HostFormSheetState extends ConsumerState<_HostFormSheet> {
                 controller: _baseUrlController,
                 enabled: !_saving,
                 keyboardType: TextInputType.url,
+                inputFormatters: AsciiInput.url,
                 autocorrect: false,
                 decoration: const InputDecoration(
                   labelText: 'Base URL',
                   hintText: 'http://192.168.1.50:8080',
+                  helperText: '半角英数字で入力してください',
                   prefixIcon: Icon(Icons.link_rounded),
                 ),
                 validator: (value) {
@@ -935,6 +938,7 @@ class _ImportPairingDialogState extends ConsumerState<_ImportPairingDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _inputController,
+                inputFormatters: AsciiInput.text,
                 maxLines: 3,
                 minLines: 2,
                 enabled: !_saving,

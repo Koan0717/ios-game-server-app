@@ -46,6 +46,11 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := validateNumericProperties(req.Properties); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	req.Name = strings.TrimSpace(req.Name)
 	req.TemplateID = strings.TrimSpace(req.TemplateID)
 	if req.Name == "" {
@@ -461,6 +466,11 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	var req configUpdateRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+
+	if err := validateNumericProperties(req.Properties); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
