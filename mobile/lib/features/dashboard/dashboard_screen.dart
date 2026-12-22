@@ -321,7 +321,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   totalMemoryMb: totalMemMb,
                   totalCpuCores: totalCpuCores,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
+                _ExternalStatusBar(
+                  onTap: () =>
+                      ref.read(selectedHomeTabProvider.notifier).select(1),
+                ),
+                const SizedBox(height: 12),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -1085,6 +1090,101 @@ class _ErrorStateView extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ExternalStatusBar extends ConsumerWidget {
+  const _ExternalStatusBar({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final extState = ref.watch(externalEndpointsProvider);
+    final tunnel = ref.watch(externalTunnelProvider);
+    final upnp = ref.watch(upnpPortMapperProvider);
+
+    final onlineCount = extState.onlineCount +
+        (tunnel.isConnected ? 1 : 0) +
+        (upnp.isMapped ? 1 : 0);
+    final offlineCount = extState.offlineCount;
+    final hasAny = extState.endpoints.isNotEmpty ||
+        extState.tailscaleIp != null ||
+        tunnel.isConnected ||
+        upnp.isMapped;
+
+    final Color dotColor;
+    final String summary;
+    if (onlineCount > 0) {
+      dotColor = AppColors.running;
+      final parts = <String>[
+        if (extState.onlineCount > 0) '外部${extState.onlineCount}件OK',
+        if (tunnel.isConnected) 'リレー公開中',
+        if (upnp.isMapped) 'UPnP開放中',
+        if (extState.tailscaleIp != null) 'Tailscale接続中',
+      ];
+      summary = '外部接続: ${parts.join('・')}';
+    } else if (offlineCount > 0) {
+      dotColor = AppColors.error;
+      summary = '外部接続: $offlineCount件 未接続（タップで確認）';
+    } else if (hasAny) {
+      dotColor = AppColors.starting;
+      summary = '外部接続: 設定済み（タップして疎通確認）';
+    } else {
+      dotColor = AppColors.textMuted;
+      summary = '外部接続: playit.gg / Tailscale / リレー未設定';
+    }
+
+    return Material(
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: onlineCount > 0
+              ? AppColors.running.withValues(alpha: 0.45)
+              : offlineCount > 0
+                  ? AppColors.error.withValues(alpha: 0.45)
+                  : AppColors.border,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  summary,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: AppColors.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

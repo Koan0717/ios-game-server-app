@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../services/android_background_bridge.dart';
 import '../services/api_client.dart';
 import '../services/demo_backend_service.dart';
+import '../services/external_endpoint_monitor.dart';
 import '../services/external_tunnel_client.dart';
 import '../services/game_server_repository.dart';
 import '../services/local_lan_server.dart';
@@ -828,5 +829,190 @@ class UpnpPortMapperNotifier extends Notifier<UpnpMappingState> {
 
   Future<void> unmapPort() async {
     await _mapper?.unmapPort();
+  }
+}
+
+/// Aggregated state for external provider endpoints (playit.gg, Tailscale, Cloudflare, custom).
+class ExternalEndpointsState {
+  const ExternalEndpointsState({
+    this.endpoints = const [],
+    this.tailscaleIp,
+    this.isCheckingAll = false,
+  });
+
+  final List<ExternalEndpoint> endpoints;
+  final String? tailscaleIp;
+  final bool isCheckingAll;
+
+  int get onlineCount => endpoints
+      .where((e) => e.status == ExternalEndpointStatus.online)
+      .length;
+
+  int get offlineCount => endpoints
+      .where((e) => e.status == ExternalEndpointStatus.offline)
+      .length;
+
+  ExternalEndpointsState copyWith({
+    List<ExternalEndpoint>? endpoints,
+    String? tailscaleIp,
+    bool clearTailscaleIp = false,
+    bool? isCheckingAll,
+  }) {
+    return ExternalEndpointsState(
+      endpoints: endpoints ?? this.endpoints,
+      tailscaleIp: clearTailscaleIp ? null : (tailscaleIp ?? this.tailscaleIp),
+      isCheckingAll: isCheckingAll ?? this.isCheckingAll,
+    );
+  }
+}
+
+final externalEndpointsProvider =
+    NotifierProvider<ExternalEndpointsNotifier, ExternalEndpointsState>(
+      ExternalEndpointsNotifier.new,
+    );
+
+class ExternalEndpointsNotifier extends Notifier<ExternalEndpointsState> {
+  final ExternalEndpointMonitor _monitor = ExternalEndpointMonitor();
+  int _seq = 1;
+
+  static const String _demoPlayitAddress = 'demo-craft.gl.joinmc.link.example:25565';
+  static const String _demoTailscaleAddress = '100.82.14.9.example:19132';
+
+  static List<ExternalEndpoint> _demoSamples() {
+    final now = DateTime.now().toUtc();
+    return [
+      ExternalEndpoint(
+        id: 'ext_demo_playit',
+        provider: ExternalProviderType.playit,
+        label: 'マイクラ Java (playit.gg サンプル)',
+        address: _demoPlayitAddress,
+        protocol: 'mc-java',
+        status: ExternalEndpointStatus.online,
+        latencyMs: 28,
+        detail: '1.21.4 (GameForge) • サバイバル鯖',
+        lastCheckedAt: now,
+      ),
+      ExternalEndpoint(
+        id: 'ext_demo_tailscale',
+        provider: ExternalProviderType.tailscale,
+        label: 'フレンド限定 VPN (Tailscale サンプル)',
+        address: _demoTailscaleAddress,
+        protocol: 'mc-bedrock',
+        status: ExternalEndpointStatus.online,
+        latencyMs: 16,
+        detail: 'v1.21.50 • Bedrock Mobile (2/8)',
+        lastCheckedAt: now,
+      ),
+    ];
+  }
+
+  @override
+  ExternalEndpointsState build() {
+    final mode = ref.watch(appModeProvider);
+    final storage = ref.watch(storageServiceProvider);
+    final saved = storage.getExternalEndpoints();
+    final initial = saved.isNotEmpty
+        ? saved
+        : (mode == AppMode.demo ? _demoSamples() : const <ExternalEndpoint>[]);
+
+    Future.microtask(refreshTailscale);
+    return ExternalEndpointsState(endpoints: initial);
+  }
+
+  Future<void> refreshTailscale() async {
+    final ip = await _monitor.detectTailscaleIp();
+    if (ip != state.tailscaleIp) {
+      state = state.copyWith(
+        tailscaleIp: ip,
+        clearTailscaleIp: ip == null,
+      );
+    }
+  }
+
+  Future<void> _persist(List<ExternalEndpoint> list) async {
+    await ref.read(storageServiceProvider).setExternalEndpoints(list);
+  }
+
+  Future<ExternalEndpoint> addEndpoint({
+    required ExternalProviderType provider,
+    required String label,
+    required String address,
+    required String protocol,
+  }) async {
+    final ep = ExternalEndpoint(
+      id: 'ext_${DateTime.now().microsecondsSinceEpoch}_${_seq++}',
+      provider: provider,
+      label: label.trim().isEmpty ? provider.label : label.trim(),
+      address: address.trim(),
+      protocol: protocol,
+      status: ExternalEndpointStatus.unknown,
+    );
+    final next = [ep, ...state.endpoints];
+    state = state.copyWith(endpoints: next);
+    await _persist(next);
+    return checkEndpoint(ep.id);
+  }
+
+  Future<void> removeEndpoint(String id) async {
+    final next = state.endpoints.where((e) => e.id != id).toList();
+    state = state.copyWith(endpoints: next);
+    await _persist(next);
+  }
+
+  Future<ExternalEndpoint> checkEndpoint(String id) async {
+    final idx = state.endpoints.indexWhere((e) => e.id == id);
+    if (idx < 0) {
+      throw StateError('エンドポイントが見つかりません: $id');
+    }
+    final target = state.endpoints[idx];
+    final checkingList = [...state.endpoints];
+    checkingList[idx] = target.copyWith(
+      status: ExternalEndpointStatus.checking,
+      clearError: true,
+    );
+    state = state.copyWith(endpoints: checkingList);
+
+    final isDemoSample = target.address == _demoPlayitAddress ||
+        target.address == _demoTailscaleAddress;
+
+    ExternalEndpoint result;
+    if (isDemoSample) {
+      final isPlayit = target.provider == ExternalProviderType.playit;
+      result = target.copyWith(
+        status: ExternalEndpointStatus.online,
+        latencyMs: isPlayit ? 26 + (_seq++ % 9) : 14 + (_seq++ % 6),
+        detail: isPlayit
+            ? '1.21.4 (GameForge) • サバイバル鯖'
+            : 'v1.21.50 • Bedrock Mobile (2/8)',
+        clearError: true,
+        lastCheckedAt: DateTime.now().toUtc(),
+      );
+    } else {
+      result = await _monitor.probe(target);
+    }
+
+    final updatedList = state.endpoints
+        .map((e) => e.id == id ? result : e)
+        .toList();
+    state = state.copyWith(endpoints: updatedList);
+    await _persist(updatedList);
+    return result;
+  }
+
+  Future<void> checkAll() async {
+    if (state.isCheckingAll || state.endpoints.isEmpty) {
+      await refreshTailscale();
+      return;
+    }
+    state = state.copyWith(isCheckingAll: true);
+    try {
+      await refreshTailscale();
+      final ids = state.endpoints.map((e) => e.id).toList();
+      for (final id in ids) {
+        await checkEndpoint(id);
+      }
+    } finally {
+      state = state.copyWith(isCheckingAll: false);
+    }
   }
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
+import 'external_endpoint_monitor.dart';
 
 /// Persists app mode, auth session, custom hosts, active host, and default Auto-Sleep settings.
 class StorageService {
@@ -26,6 +27,7 @@ class StorageService {
   static const String _keyActiveHostId = 'gf_active_host_id';
   static const String _keyActiveBaseUrl = 'gf_active_base_url';
   static const String _keyDefaultAutoSleep = 'gf_default_auto_sleep';
+  static const String _keyExternalEndpoints = 'gf_external_endpoints';
 
   String? _getString(String key) => _prefs != null ? _prefs.getString(key) : _memory![key];
 
@@ -148,4 +150,24 @@ class StorageService {
 
   Future<void> setDefaultAutoSleep(AutoSleepConfig config) =>
       _setString(_keyDefaultAutoSleep, jsonEncode(config.toJson()));
+
+  List<ExternalEndpoint> getExternalEndpoints() {
+    final raw = _getString(_keyExternalEndpoints);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => ExternalEndpoint.fromJson(e.cast<String, dynamic>()))
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<void> setExternalEndpoints(List<ExternalEndpoint> items) {
+    final encoded = jsonEncode(items.map((e) => e.toJson()).toList());
+    return _setString(_keyExternalEndpoints, encoded);
+  }
 }

@@ -210,9 +210,12 @@ flutter run
 
 ### 外部接続（インターネット公開）
 
-1. **リレートンネル（推奨・4G/5G・CGNAT 対応）**: Go バックエンド（`GET /api/v1/tunnel/register`）へアウトバウンド WebSocket トンネルを張り、ポート開放不要で外部プレイヤー向け URL（`/t/{id}/ws`, `/t/{id}/info`）および TCP アドレスを自動発行します（`PUBLIC_HOST` / `PUBLIC_SCHEME` / `TUNNEL_PORT_MIN` / `TUNNEL_PORT_MAX` でカスタマイズ可能）。
-2. **UPnP 自動開放（自宅 Wi-Fi ルーター）**: 純 Dart SSDP + SOAP でルーターを探索し、外部ポートの自動マッピングとグローバル IP 表示を行います（モバイル回線・CGNAT 環境ではリレートンネルを案内）。
-3. **Termux フル版ガイド**: Android 単体で本格的な PaperMC / PocketMine-MP を動かすための Termux セットアップコマンドをアプリ内からワンタップコピーできます。
+初心者向けの詳しい手順（**スマホ単体 × playit.gg / Tailscale / Termux / VPS**・ポート開放不要）は **[docs/mobile-external-setup-guide.md](docs/mobile-external-setup-guide.md)** にまとめています。アプリ内の **「端末サーバー」→「スマホだけで公開する手順を見る」** からも確認できます。
+
+1. **playit.gg / Tailscale 外部連携モニター**: `playit.gg`・`Tailscale`（`100.x.y.z` 自動検出）・`Cloudflare Tunnel`・カスタム公開アドレスを登録し、**接続OK / 未接続・応答速度 (ms)・Minecraft MOTD・QR共有** をリアルタイムに確認できます。
+2. **リレートンネル（推奨・4G/5G・CGNAT 対応）**: Go バックエンド（`GET /api/v1/tunnel/register`）へアウトバウンド WebSocket トンネルを張り、ポート開放不要で外部プレイヤー向け URL（`/t/{id}/ws`, `/t/{id}/info`）および TCP アドレスを自動発行します（`PUBLIC_HOST` / `PUBLIC_SCHEME` / `TUNNEL_PORT_MIN` / `TUNNEL_PORT_MAX` でカスタマイズ可能）。
+3. **UPnP 自動開放（自宅 Wi-Fi ルーター）**: 純 Dart SSDP + SOAP でルーターを探索し、外部ポートの自動マッピングとグローバル IP 表示を行います（モバイル回線・CGNAT 環境では playit.gg / Tailscale / リレートンネルを案内）。
+4. **Termux フル版ガイド**: Android 単体で本格的な PaperMC / PocketMine-MP を動かすための Termux セットアップコマンドをアプリ内からワンタップコピーできます。
 
 ---
 
