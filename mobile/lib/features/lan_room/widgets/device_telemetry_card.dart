@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/services/android_background_bridge.dart';
 import '../../../core/theme/app_theme.dart';
+import 'notification_permission_banner.dart';
 
 /// Displays live Android / iOS standalone hosting protection, keep-awake control,
 /// and hardware telemetry (CPU, temperature/thermal, battery, RAM, storage).
@@ -238,6 +239,8 @@ class DeviceTelemetryCard extends StatelessWidget {
               ),
             ),
           ],
+
+          if (isAndroid) const NotificationPermissionBanner(),
 
           if (isAndroid && !caps.isIgnoringBatteryOptimizations) ...[
             const SizedBox(height: 8),
