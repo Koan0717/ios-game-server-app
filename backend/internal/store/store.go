@@ -32,10 +32,11 @@ var (
 )
 
 type persistedState struct {
-	Users   map[string]models.User           `json:"-"`
-	Hosts   map[string]models.HostNode       `json:"hosts"`
-	Servers map[string]models.GameServer     `json:"servers"`
-	Backups map[string][]models.BackupRecord `json:"backups"`
+	Users          map[string]models.User             `json:"-"`
+	Hosts          map[string]models.HostNode         `json:"hosts"`
+	Servers        map[string]models.GameServer       `json:"servers"`
+	Backups        map[string][]models.BackupRecord   `json:"backups"`
+	CloudInstances map[string]models.CloudVpsInstance `json:"cloudInstances"`
 }
 
 // diskUser is the on-disk form of a user. models.User hides PasswordHash from
@@ -50,10 +51,11 @@ type diskUser struct {
 
 // diskState is the full state.json layout.
 type diskState struct {
-	Users   map[string]diskUser              `json:"users"`
-	Hosts   map[string]models.HostNode       `json:"hosts"`
-	Servers map[string]models.GameServer     `json:"servers"`
-	Backups map[string][]models.BackupRecord `json:"backups"`
+	Users          map[string]diskUser                `json:"users"`
+	Hosts          map[string]models.HostNode         `json:"hosts"`
+	Servers        map[string]models.GameServer       `json:"servers"`
+	Backups        map[string][]models.BackupRecord   `json:"backups"`
+	CloudInstances map[string]models.CloudVpsInstance `json:"cloudInstances"`
 }
 
 func toDiskUsers(in map[string]models.User) map[string]diskUser {
@@ -126,6 +128,7 @@ func Open(opts Options) (*Store, error) {
 		s.state.Hosts = d.Hosts
 		s.state.Servers = d.Servers
 		s.state.Backups = d.Backups
+		s.state.CloudInstances = d.CloudInstances
 		if s.state.Users == nil {
 			s.state.Users = make(map[string]models.User)
 		}
@@ -691,10 +694,11 @@ func (s *Store) DeleteCloudInstance(id string) error {
 
 func (s *Store) persistLocked() error {
 	data, err := json.MarshalIndent(diskState{
-		Users:   toDiskUsers(s.state.Users),
-		Hosts:   s.state.Hosts,
-		Servers: s.state.Servers,
-		Backups: s.state.Backups,
+		Users:          toDiskUsers(s.state.Users),
+		Hosts:          s.state.Hosts,
+		Servers:        s.state.Servers,
+		Backups:        s.state.Backups,
+		CloudInstances: s.state.CloudInstances,
 	}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal state: %w", err)
