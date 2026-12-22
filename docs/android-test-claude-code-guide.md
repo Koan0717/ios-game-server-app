@@ -4,7 +4,7 @@
 
 - 目的: Android Studio 上の Claude Code に GameForge Android 版のビルドとテストを実施させるための手順書
 - 対象リポジトリ: sh-sunfaded/ios-game-server-app（Koan0717/ios-game-server-app のフォーク）
-- 前提環境: Android Studio、Flutter 3.50 以上 / Dart 3.14 以上、Java 17、Android SDK、エミュレータまたは Android 実機
+- 前提環境: Fedora KDE + Android Studio、Flutter 3.50 以上 / Dart 3.14 以上、Java 17、Android SDK、エミュレータまたは Android 実機
 - 実施ブランチ: docs/android-test-guide
 
 ## 1. 実施の流れ
@@ -18,18 +18,59 @@
 
 前の Phase が成功してから次の Phase に進むこと。失敗した Phase で停止し、原因と対処案を報告すること。
 
-## 2. Phase 0: 環境確認
+## 2. Phase 0: 環境確認（Fedora KDE 前提）
+
+### 2.1 基本パッケージと KVM
+
+    sudo dnf install java-17-openjdk-devel git curl unzip xz qemu-kvm
+    ls -l /dev/kvm
+    sudo usermod -aG kvm $USER
+
+- /dev/kvm が無い場合は BIOS/UEFI でインテル VT-x または AMD-V が有効か確認する
+- usermod 後は再ログインしてグループを反映する
+
+### 2.2 Android Studio と Flutter SDK
+
+- Android Studio: Flatpak（flathub の com.android.studio）または developer.android.com の tar.gz で導入
+- Flutter SDK: dnf には無いので公式サイトから Linux 用を導入し PATH に追加
+
+    curl -LO https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.0-stable.tar.xz
+    sudo tar xf flutter_linux_3.50.0-stable.tar.xz -C /opt
+    export PATH="$PATH:/opt/flutter/bin"
+
+- バージョンは最新 stable に読み替えること
+- Android Studio が Flatpak 等で独自パスにある場合は必要に応じて設定する
+
+    flutter config --android-studio-dir=<Android Studio のインストール先>
+
+### 2.3 Android SDK とエミュレータ
+
+- Android Studio の SDK Manager で Platform、Build-Tools、emulator、system image（x86_64 推奨）を導入
+- ライセンス承諾:
+
+    flutter doctor --android-licenses
+
+- AVD が無い場合は AVD Manager で作成
+
+### 2.4 KDE / Wayland と SELinux の注意
+
+- Fedora KDE はデフォルトが Wayland セッション。Android エミュレータは不安定になる場合があるため、エミュレータ使用時は「Plasma (X11)」セッションでログインすることを推奨
+- 実機のみでテストする場合は Wayland でも可
+- Fedora は SELinux enforcing。adb で権限エラーが出る場合は getenforce を確認し、切り分け時のみ一時的に Permissive にして原因を特定した後元に戻す
+
+### 2.5 動作確認
 
     flutter --version
     flutter doctor -v
     java -version
     adb devices
     emulator -list-avds
+    ls -l /dev/kvm
 
 確認項目:
-- Flutter 3.50 以上 / Dart 3.14 以上であること
-- adb devices に実機またはエミュレータが device 状態で表示されること
-- AVD が無い場合は Android Studio の AVD Manager で作成する（システムイメージは x86_64 推奨）
+- Flutter 3.50 以上 / Dart 3.14 以上、Java 17
+- adb devices に実機またはエミュレータが device 状態で表示
+- エミュレータ使用時は /dev/kvm が存在
 
 ## 3. Phase 1: 依存解決・静解析・テスト
 
