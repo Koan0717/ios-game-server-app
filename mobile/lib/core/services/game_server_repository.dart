@@ -105,6 +105,52 @@ abstract class GameServerRepository {
 
   Future<void> deleteBackup(String id, String backupId);
 
+  Future<ServerWorldsSnapshot> listWorlds(String serverId);
+
+  Future<ServerWorld> createWorld(
+    String serverId, {
+    required String name,
+    String seed = '',
+    String levelType = 'default',
+    String gameMode = 'survival',
+    String difficulty = 'normal',
+    bool activate = true,
+  });
+
+  Future<ServerWorldsSnapshot> activateWorld(String serverId, String worldName);
+
+  Future<BackupRecord> backupWorld(
+    String serverId,
+    String worldName, {
+    String? label,
+  });
+
+  Future<ServerWorld> importWorld(
+    String serverId, {
+    required String worldName,
+    required String fileName,
+    required List<int> bytes,
+    bool activate = false,
+  });
+
+  Future<void> deleteWorld(String serverId, String worldName);
+
+  Future<ServerContentSnapshot> listServerContent(
+    String serverId, {
+    String? category,
+  });
+
+  Future<ServerContentItem> uploadServerContent(
+    String serverId, {
+    required String category,
+    required String fileName,
+    required List<int> bytes,
+  });
+
+  Future<ServerContentItem> toggleServerContent(String serverId, String itemId);
+
+  Future<void> deleteServerContent(String serverId, String itemId);
+
   Future<LanRoomState> getRoomState(String serverId);
 
   void dispose();

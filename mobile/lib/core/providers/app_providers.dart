@@ -1492,3 +1492,152 @@ class WindowsStudioNotifier extends Notifier<WindowsLocalServerState> {
     return created;
   }
 }
+
+/// Manages Java / Bedrock worlds (list, create, switch, backup, import, delete) per server.
+final serverWorldsProvider = AsyncNotifierProvider.family<
+  ServerWorldsNotifier,
+  ServerWorldsSnapshot,
+  String
+>(ServerWorldsNotifier.new);
+
+class ServerWorldsNotifier extends AsyncNotifier<ServerWorldsSnapshot> {
+  ServerWorldsNotifier(this.serverId);
+
+  final String serverId;
+
+  @override
+  Future<ServerWorldsSnapshot> build() async {
+    return ref.read(repositoryProvider).listWorlds(serverId);
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () => ref.read(repositoryProvider).listWorlds(serverId),
+    );
+  }
+
+  Future<ServerWorld> createWorld({
+    required String name,
+    String seed = '',
+    String levelType = 'default',
+    String gameMode = 'survival',
+    String difficulty = 'normal',
+    bool activate = true,
+  }) async {
+    final created = await ref.read(repositoryProvider).createWorld(
+          serverId,
+          name: name,
+          seed: seed,
+          levelType: levelType,
+          gameMode: gameMode,
+          difficulty: difficulty,
+          activate: activate,
+        );
+    final next = await ref.read(repositoryProvider).listWorlds(serverId);
+    state = AsyncValue.data(next);
+    if (activate) {
+      ref.invalidate(serverDetailProvider(serverId));
+    }
+    return created;
+  }
+
+  Future<void> activateWorld(String worldName) async {
+    final next =
+        await ref.read(repositoryProvider).activateWorld(serverId, worldName);
+    state = AsyncValue.data(next);
+    ref.invalidate(serverDetailProvider(serverId));
+  }
+
+  Future<BackupRecord> backupWorld(String worldName, {String? label}) async {
+    final rec = await ref
+        .read(repositoryProvider)
+        .backupWorld(serverId, worldName, label: label);
+    ref.read(serverBackupsProvider(serverId).notifier).refresh();
+    return rec;
+  }
+
+  Future<ServerWorld> importWorld({
+    required String worldName,
+    required String fileName,
+    required List<int> bytes,
+    bool activate = false,
+  }) async {
+    final world = await ref.read(repositoryProvider).importWorld(
+          serverId,
+          worldName: worldName,
+          fileName: fileName,
+          bytes: bytes,
+          activate: activate,
+        );
+    final next = await ref.read(repositoryProvider).listWorlds(serverId);
+    state = AsyncValue.data(next);
+    if (activate) {
+      ref.invalidate(serverDetailProvider(serverId));
+    }
+    return world;
+  }
+
+  Future<void> deleteWorld(String worldName) async {
+    await ref.read(repositoryProvider).deleteWorld(serverId, worldName);
+    final next = await ref.read(repositoryProvider).listWorlds(serverId);
+    state = AsyncValue.data(next);
+  }
+}
+
+/// Manages Java MODs/resourcepacks/datapacks and Bedrock BP/RP per server.
+final serverContentProvider = AsyncNotifierProvider.family<
+  ServerContentNotifier,
+  ServerContentSnapshot,
+  String
+>(ServerContentNotifier.new);
+
+class ServerContentNotifier extends AsyncNotifier<ServerContentSnapshot> {
+  ServerContentNotifier(this.serverId);
+
+  final String serverId;
+
+  @override
+  Future<ServerContentSnapshot> build() async {
+    return ref.read(repositoryProvider).listServerContent(serverId);
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(
+      () => ref.read(repositoryProvider).listServerContent(serverId),
+    );
+  }
+
+  Future<ServerContentItem> uploadContent({
+    required String category,
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    final item = await ref.read(repositoryProvider).uploadServerContent(
+          serverId,
+          category: category,
+          fileName: fileName,
+          bytes: bytes,
+        );
+    final next = await ref.read(repositoryProvider).listServerContent(serverId);
+    state = AsyncValue.data(next);
+    return item;
+  }
+
+  Future<ServerContentItem> toggleItem(String itemId) async {
+    final item = await ref
+        .read(repositoryProvider)
+        .toggleServerContent(serverId, itemId);
+    final next = await ref.read(repositoryProvider).listServerContent(serverId);
+    state = AsyncValue.data(next);
+    return item;
+  }
+
+  Future<void> deleteItem(String itemId) async {
+    await ref.read(repositoryProvider).deleteServerContent(serverId, itemId);
+    final next = await ref.read(repositoryProvider).listServerContent(serverId);
+    state = AsyncValue.data(next);
+  }
+}
+

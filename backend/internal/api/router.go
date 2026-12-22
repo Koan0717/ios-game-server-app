@@ -111,6 +111,18 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/servers/{id}/backups/{backupId}/restore", s.auth.Middleware(s.handleRestoreBackup))
 	s.mux.HandleFunc("DELETE /api/v1/servers/{id}/backups/{backupId}", s.auth.Middleware(s.handleDeleteBackup))
 
+	// Server Internal Content: Worlds, Java MODs/ResourcePacks/DataPacks, Bedrock BP/RP
+	s.mux.HandleFunc("GET /api/v1/servers/{id}/worlds", s.auth.Middleware(s.handleListWorlds))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/worlds", s.auth.Middleware(s.handleCreateWorld))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/worlds/import", s.auth.Middleware(s.handleImportWorld))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/worlds/{worldName}/activate", s.auth.Middleware(s.handleActivateWorld))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/worlds/{worldName}/backup", s.auth.Middleware(s.handleBackupWorld))
+	s.mux.HandleFunc("DELETE /api/v1/servers/{id}/worlds/{worldName}", s.auth.Middleware(s.handleDeleteWorld))
+	s.mux.HandleFunc("GET /api/v1/servers/{id}/content", s.auth.Middleware(s.handleListContent))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/content/upload", s.auth.Middleware(s.handleUploadContent))
+	s.mux.HandleFunc("POST /api/v1/servers/{id}/content/{itemId}/toggle", s.auth.Middleware(s.handleToggleContent))
+	s.mux.HandleFunc("DELETE /api/v1/servers/{id}/content/{itemId}", s.auth.Middleware(s.handleDeleteContent))
+
 	// LAN Multiplayer Rooms (accessible to authenticated users and guest participants)
 	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}", s.handleGetRoom)
 	s.mux.HandleFunc("GET /api/v1/rooms/{serverId}/ws", s.handleRoomWS)

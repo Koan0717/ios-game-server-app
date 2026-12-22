@@ -1,5 +1,6 @@
 package dev.koan0717.gameforge_app
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -19,14 +21,63 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "dev.koan0717.gameforge/android_server"
+        private const val FILES_CHANNEL = "dev.koan0717.gameforge/files"
+        private const val REQUEST_PICK_FILE = 4107
+        private const val MAX_PICK_BYTES = 50L * 1024L * 1024L
+        private val SHARED_CATEGORIES = listOf(
+            "mods", "resourcepacks", "datapacks", "behavior_packs", "resource_packs", "worlds"
+        )
     }
 
     private var lastCpuTotal: Long = 0L
     private var lastCpuIdle: Long = 0L
     private var keepAwakeEnabled: Boolean = false
+    private var pendingFilePickerResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        ensureSharedDirectories()
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILES_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getSharedDirectory" -> {
+                        val category = call.argument<String>("category")?.trim().orEmpty()
+                        result.success(getSharedDir(category).absolutePath)
+                    }
+                    "pickFile" -> {
+                        if (pendingFilePickerResult != null) {
+                            result.error("PICKER_BUSY", "ファイル選択画面は既に開いています", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingFilePickerResult = result
+                        try {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                            }
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQUEST_PICK_FILE)
+                        } catch (e: Throwable) {
+                            pendingFilePickerResult = null
+                            result.error("PICKER_ERROR", e.message, null)
+                        }
+                    }
+                    "listSharedFiles" -> {
+                        val category = call.argument<String>("category")?.trim().orEmpty()
+                        result.success(listSharedFiles(category))
+                    }
+                    "readSharedFile" -> {
+                        val path = call.argument<String>("path")?.trim().orEmpty()
+                        val data = readSharedFile(path)
+                        if (data != null) {
+                            result.success(data)
+                        } else {
+                            result.error("READ_ERROR", "ファイルを読み込めませんでした（上限50MB）", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -270,6 +321,122 @@ class MainActivity : FlutterActivity() {
             Pair(total, free)
         } catch (_: Throwable) {
             Pair(0.0, 0.0)
+        }
+    }
+
+    private fun sharedRootDir(): File {
+        val base = getExternalFilesDir(null) ?: filesDir
+        return File(base, "GameForge")
+    }
+
+    private fun ensureSharedDirectories() {
+        try {
+            val root = sharedRootDir()
+            for (cat in SHARED_CATEGORIES) {
+                File(root, cat).mkdirs()
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun getSharedDir(category: String): File {
+        val root = sharedRootDir()
+        val safe = category.replace(Regex("[^a-zA-Z0-9_-]"), "")
+        val dir = if (safe.isNotEmpty()) File(root, safe) else root
+        dir.mkdirs()
+        return dir
+    }
+
+    private fun listSharedFiles(category: String): List<Map<String, Any>> {
+        ensureSharedDirectories()
+        val targets = mutableListOf<File>()
+        if (category.isNotEmpty()) {
+            targets.add(getSharedDir(category))
+        }
+        targets.add(sharedRootDir())
+        val out = mutableListOf<Map<String, Any>>()
+        val seen = mutableSetOf<String>()
+        for (dir in targets) {
+            val files = dir.listFiles() ?: continue
+            for (f in files) {
+                if (!f.isFile || f.name.startsWith(".") || !seen.add(f.absolutePath)) continue
+                out.add(
+                    mapOf(
+                        "name" to f.name,
+                        "path" to f.absolutePath,
+                        "size" to f.length(),
+                        "modifiedMs" to f.lastModified(),
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    private fun readSharedFile(path: String): Map<String, Any>? {
+        return try {
+            val rootCanonical = sharedRootDir().canonicalPath
+            val file = File(path).canonicalFile
+            if (!file.path.startsWith(rootCanonical) || !file.isFile || file.length() > MAX_PICK_BYTES) {
+                return null
+            }
+            val bytes = file.readBytes()
+            mapOf(
+                "name" to file.name,
+                "size" to bytes.size,
+                "bytes" to bytes,
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PICK_FILE) return
+        val callback = pendingFilePickerResult ?: return
+        pendingFilePickerResult = null
+        if (resultCode != Activity.RESULT_OK || data?.data == null) {
+            callback.success(null)
+            return
+        }
+        val uri = data.data!!
+        try {
+            var displayName = "upload.bin"
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val n = cursor.getString(idx)
+                        if (!n.isNullOrBlank()) displayName = n
+                    }
+                }
+            }
+            val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16384)
+                var total = 0L
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > MAX_PICK_BYTES) {
+                        callback.error("FILE_TOO_LARGE", "ファイルサイズが50MBの上限を超えています", null)
+                        return
+                    }
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            } ?: ByteArray(0)
+            callback.success(
+                mapOf(
+                    "name" to displayName,
+                    "size" to bytes.size,
+                    "bytes" to bytes,
+                )
+            )
+        } catch (e: Throwable) {
+            callback.error("PICK_READ_ERROR", e.message, null)
         }
     }
 }

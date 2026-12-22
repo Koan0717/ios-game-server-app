@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../lan_room/lan_room_screen.dart';
 import 'widgets/metrics_chart.dart';
 import 'widgets/qr_share_dialog.dart';
+import 'widgets/server_internal_tab.dart';
 
 String _formatEndpoint(String connectAddress, int port) {
   final trimmed = connectAddress.trim();
@@ -161,7 +162,7 @@ class _ServerDetailScreenState extends ConsumerState<ServerDetailScreen> {
         final statusLabel = AppColors.statusLabel(effectiveStatus);
 
         return DefaultTabController(
-          length: 4,
+          length: 5,
           child: Scaffold(
             appBar: AppBar(
               titleSpacing: 4,
@@ -186,18 +187,19 @@ class _ServerDetailScreenState extends ConsumerState<ServerDetailScreen> {
                 ),
               ],
               bottom: const TabBar(
-                labelPadding: EdgeInsets.symmetric(horizontal: 4),
+                labelPadding: EdgeInsets.symmetric(horizontal: 2),
                 labelStyle: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
                 unselectedLabelStyle: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w500,
                 ),
                 tabs: [
                   Tab(text: '概要'),
                   Tab(text: 'コンソール'),
+                  Tab(text: '内部管理'),
                   Tab(text: '設定'),
                   Tab(text: 'バックアップ'),
                 ],
@@ -214,6 +216,7 @@ class _ServerDetailScreenState extends ConsumerState<ServerDetailScreen> {
                   },
                 ),
                 _ConsoleTab(serverId: server.id),
+                ServerInternalTab(server: server),
                 _ConfigTab(server: server),
                 _BackupsTab(serverId: server.id),
               ],

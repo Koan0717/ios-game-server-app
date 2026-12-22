@@ -37,6 +37,8 @@ class DemoGameServerRepository implements GameServerRepository {
   final Map<String, List<OnlinePlayer>> _players = {};
   final Map<String, List<ConsoleLogEntry>> _logs = {};
   final Map<String, List<BackupRecord>> _backups = {};
+  final Map<String, List<ServerWorld>> _worlds = {};
+  final Map<String, List<ServerContentItem>> _content = {};
   final Map<String, Set<String>> _ops = {};
   final Map<String, StreamController<ConsoleStreamEvent>> _consoleControllers =
       {};
@@ -1542,6 +1544,419 @@ class DemoGameServerRepository implements GameServerRepository {
     list.removeWhere((b) => b.id == backupId);
     if (list.length == before) {
       throw ApiException(404, 'バックアップが見つかりません: $backupId');
+    }
+  }
+
+  String _serverEdition(GameServer server) =>
+      server.templateId.toLowerCase() == 'minecraft-bedrock'
+          ? 'bedrock'
+          : 'java';
+
+  List<String> _categoriesForEdition(String edition) => edition == 'bedrock'
+      ? const ['behavior_packs', 'resource_packs']
+      : const ['mods', 'resourcepacks', 'datapacks'];
+
+  List<ServerWorld> _ensureDemoWorlds(GameServer server) {
+    return _worlds.putIfAbsent(server.id, () {
+      final now = DateTime.now().toUtc();
+      final edition = _serverEdition(server);
+      final activeName = (server.config.properties['level-name'] ?? '').trim();
+      final defaultName = activeName.isNotEmpty
+          ? activeName
+          : (edition == 'bedrock' ? 'Bedrock level' : 'world');
+      if (edition == 'bedrock') {
+        return [
+          ServerWorld(
+            id: defaultName,
+            name: defaultName,
+            edition: 'bedrock',
+            path: '/data/servers/${server.id}/worlds/$defaultName',
+            active: true,
+            sizeBytes: 42 * 1024 * 1024,
+            seed: '774129801',
+            levelType: 'default',
+            gameMode: 'survival',
+            difficulty: 'normal',
+            updatedAt: now,
+          ),
+          ServerWorld(
+            id: 'sky_island',
+            name: 'sky_island',
+            edition: 'bedrock',
+            path: '/data/servers/${server.id}/worlds/sky_island',
+            active: false,
+            sizeBytes: 18 * 1024 * 1024,
+            seed: '20260401',
+            levelType: 'flat',
+            gameMode: 'creative',
+            difficulty: 'peaceful',
+            updatedAt: now.subtract(const Duration(days: 2)),
+          ),
+        ];
+      }
+      return [
+        ServerWorld(
+          id: defaultName,
+          name: defaultName,
+          edition: 'java',
+          path: '/data/servers/${server.id}/$defaultName',
+          active: true,
+          sizeBytes: 128 * 1024 * 1024,
+          seed: '849201742',
+          levelType: 'default',
+          gameMode: 'survival',
+          difficulty: 'normal',
+          updatedAt: now,
+        ),
+        ServerWorld(
+          id: 'creative_build',
+          name: 'creative_build',
+          edition: 'java',
+          path: '/data/servers/${server.id}/creative_build',
+          active: false,
+          sizeBytes: 54 * 1024 * 1024,
+          seed: '11223344',
+          levelType: 'flat',
+          gameMode: 'creative',
+          difficulty: 'peaceful',
+          updatedAt: now.subtract(const Duration(days: 3)),
+        ),
+      ];
+    });
+  }
+
+  List<ServerContentItem> _ensureDemoContent(GameServer server) {
+    return _content.putIfAbsent(server.id, () {
+      final now = DateTime.now().toUtc();
+      if (_serverEdition(server) == 'bedrock') {
+        return [
+          ServerContentItem(
+            id: _nextId('bp'),
+            category: 'behavior_packs',
+            name: 'Custom Tools BP',
+            fileName: 'custom_tools_bp',
+            sizeBytes: 420 * 1024,
+            enabled: true,
+            packUuid: 'a1b2c3d4-1111-4444-8888-000000000001',
+            packVersion: '1.2.0',
+            description: '便利ツールとカスタムレシピを追加するビヘイビアパック',
+            updatedAt: now.subtract(const Duration(hours: 6)),
+          ),
+          ServerContentItem(
+            id: _nextId('rp'),
+            category: 'resource_packs',
+            name: 'Cozy Clear UI RP',
+            fileName: 'cozy_clear_ui_rp',
+            sizeBytes: 2450 * 1024,
+            enabled: true,
+            packUuid: 'e5f6a7b8-2222-4444-8888-000000000002',
+            packVersion: '2.0.1',
+            description: '見やすい UI & 高解像度テクスチャのリソースパック',
+            updatedAt: now.subtract(const Duration(days: 1)),
+          ),
+        ];
+      }
+      return [
+        ServerContentItem(
+          id: _nextId('mod'),
+          category: 'mods',
+          name: 'lithium-fabric-0.14.3.jar',
+          fileName: 'lithium-fabric-0.14.3.jar',
+          sizeBytes: 685 * 1024,
+          enabled: true,
+          description: 'サーバー軽量化・TPS 安定化 MOD',
+          updatedAt: now.subtract(const Duration(hours: 4)),
+        ),
+        ServerContentItem(
+          id: _nextId('mod'),
+          category: 'mods',
+          name: 'ferritecore-7.0.2.jar',
+          fileName: 'ferritecore-7.0.2.jar',
+          sizeBytes: 128 * 1024,
+          enabled: true,
+          description: 'メモリ使用量削減 MOD',
+          updatedAt: now.subtract(const Duration(hours: 12)),
+        ),
+        ServerContentItem(
+          id: _nextId('rp'),
+          category: 'resourcepacks',
+          name: 'Faithful32x-1.21.zip',
+          fileName: 'Faithful32x-1.21.zip',
+          sizeBytes: 12400 * 1024,
+          enabled: true,
+          description: 'バニラ風 32x リソースパック',
+          updatedAt: now.subtract(const Duration(days: 2)),
+        ),
+        ServerContentItem(
+          id: _nextId('dp'),
+          category: 'datapacks',
+          name: 'one_player_sleep.zip',
+          fileName: 'one_player_sleep.zip',
+          sizeBytes: 42 * 1024,
+          enabled: false,
+          description: '1人寝るだけで朝になるデータパック',
+          updatedAt: now.subtract(const Duration(days: 4)),
+        ),
+      ];
+    });
+  }
+
+  @override
+  Future<ServerWorldsSnapshot> listWorlds(String serverId) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final edition = _serverEdition(server);
+    final worlds = _ensureDemoWorlds(server);
+    final active = worlds.firstWhere(
+      (w) => w.active,
+      orElse: () => worlds.first,
+    );
+    return ServerWorldsSnapshot(
+      edition: edition,
+      activeWorld: active.name,
+      worlds: List<ServerWorld>.from(worlds),
+    );
+  }
+
+  @override
+  Future<ServerWorld> createWorld(
+    String serverId, {
+    required String name,
+    String seed = '',
+    String levelType = 'default',
+    String gameMode = 'survival',
+    String difficulty = 'normal',
+    bool activate = true,
+  }) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final edition = _serverEdition(server);
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) {
+      throw const ApiException(400, 'ワールド名を入力してください');
+    }
+    final list = _ensureDemoWorlds(server);
+    final now = DateTime.now().toUtc();
+    if (activate) {
+      for (var i = 0; i < list.length; i++) {
+        list[i] = list[i].copyWith(active: false);
+      }
+    }
+    final world = ServerWorld(
+      id: cleanName,
+      name: cleanName,
+      edition: edition,
+      path: edition == 'bedrock'
+          ? '/data/servers/$serverId/worlds/$cleanName'
+          : '/data/servers/$serverId/$cleanName',
+      active: activate,
+      sizeBytes: 1024 * 1024,
+      seed: seed.trim(),
+      levelType: levelType,
+      gameMode: gameMode,
+      difficulty: difficulty,
+      updatedAt: now,
+    );
+    list.removeWhere((w) => w.name == cleanName);
+    if (activate) {
+      list.insert(0, world);
+      final props = Map<String, String>.from(server.config.properties)
+        ..['level-name'] = cleanName
+        ..['gamemode'] = gameMode
+        ..['difficulty'] = difficulty;
+      if (seed.trim().isNotEmpty) {
+        props['level-seed'] = seed.trim();
+      }
+      _servers[serverId] = server.copyWith(
+        config: server.config.copyWith(properties: props),
+        updatedAt: now,
+      );
+    } else {
+      list.add(world);
+    }
+    _appendLog(serverId, 'system', '[World] ワールド「$cleanName」を作成しました');
+    return world;
+  }
+
+  @override
+  Future<ServerWorldsSnapshot> activateWorld(
+    String serverId,
+    String worldName,
+  ) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final list = _ensureDemoWorlds(server);
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      final isMatch = list[i].name == worldName;
+      if (isMatch) found = true;
+      list[i] = list[i].copyWith(active: isMatch);
+    }
+    if (!found) {
+      throw ApiException(404, 'ワールドが見つかりません: $worldName');
+    }
+    final props = Map<String, String>.from(server.config.properties)
+      ..['level-name'] = worldName;
+    _servers[serverId] = server.copyWith(
+      config: server.config.copyWith(properties: props),
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _appendLog(serverId, 'system', '[World] 使用ワールドを「$worldName」に切り替えました');
+    return listWorlds(serverId);
+  }
+
+  @override
+  Future<BackupRecord> backupWorld(
+    String serverId,
+    String worldName, {
+    String? label,
+  }) {
+    final trimmed = label?.trim() ?? '';
+    return createBackup(
+      serverId,
+      label: trimmed.isNotEmpty ? trimmed : 'ワールド: $worldName',
+    );
+  }
+
+  @override
+  Future<ServerWorld> importWorld(
+    String serverId, {
+    required String worldName,
+    required String fileName,
+    required List<int> bytes,
+    bool activate = false,
+  }) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final edition = _serverEdition(server);
+    final cleanName = worldName.trim().isEmpty
+        ? fileName.replaceAll(RegExp(r'\.(mcworld|zip)$', caseSensitive: false), '')
+        : worldName.trim();
+    final list = _ensureDemoWorlds(server);
+    if (activate) {
+      for (var i = 0; i < list.length; i++) {
+        list[i] = list[i].copyWith(active: false);
+      }
+    }
+    final world = ServerWorld(
+      id: cleanName,
+      name: cleanName,
+      edition: edition,
+      path: edition == 'bedrock'
+          ? '/data/servers/$serverId/worlds/$cleanName'
+          : '/data/servers/$serverId/$cleanName',
+      active: activate,
+      sizeBytes: bytes.isEmpty ? 2048 * 1024 : bytes.length,
+      levelType: 'imported',
+      gameMode: 'survival',
+      difficulty: 'normal',
+      updatedAt: DateTime.now().toUtc(),
+    );
+    list.removeWhere((w) => w.name == cleanName);
+    list.insert(0, world);
+    _appendLog(serverId, 'system', '[World] ファイル「$fileName」からワールド「$cleanName」を読み込みました');
+    return world;
+  }
+
+  @override
+  Future<void> deleteWorld(String serverId, String worldName) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final list = _ensureDemoWorlds(server);
+    final target = list.firstWhere(
+      (w) => w.name == worldName,
+      orElse: () => throw ApiException(404, 'ワールドが見つかりません: $worldName'),
+    );
+    if (target.active) {
+      throw const ApiException(400, '現在使用中のワールドは削除できません');
+    }
+    list.removeWhere((w) => w.name == worldName);
+    _appendLog(serverId, 'system', '[World] ワールド「$worldName」を削除しました');
+  }
+
+  @override
+  Future<ServerContentSnapshot> listServerContent(
+    String serverId, {
+    String? category,
+  }) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final edition = _serverEdition(server);
+    final items = _ensureDemoContent(server);
+    final filtered = (category != null && category.isNotEmpty)
+        ? items.where((i) => i.category == category).toList()
+        : List<ServerContentItem>.from(items);
+    return ServerContentSnapshot(
+      edition: edition,
+      categories: _categoriesForEdition(edition),
+      items: filtered,
+    );
+  }
+
+  @override
+  Future<ServerContentItem> uploadServerContent(
+    String serverId, {
+    required String category,
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final list = _ensureDemoContent(server);
+    final now = DateTime.now().toUtc();
+    final item = ServerContentItem(
+      id: _nextId('cnt'),
+      category: category,
+      name: fileName,
+      fileName: fileName,
+      sizeBytes: bytes.length,
+      enabled: true,
+      packUuid: _serverEdition(server) == 'bedrock'
+          ? 'demo-${DateTime.now().microsecondsSinceEpoch}'
+          : '',
+      packVersion: _serverEdition(server) == 'bedrock' ? '1.0.0' : '',
+      description: 'ファイルアプリから追加',
+      updatedAt: now,
+    );
+    list.insert(0, item);
+    _appendLog(serverId, 'system', '[Content] $category に「$fileName」を追加しました');
+    return item;
+  }
+
+  @override
+  Future<ServerContentItem> toggleServerContent(
+    String serverId,
+    String itemId,
+  ) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final list = _ensureDemoContent(server);
+    final idx = list.indexWhere((i) => i.id == itemId);
+    if (idx < 0) {
+      throw ApiException(404, 'コンテンツが見つかりません: $itemId');
+    }
+    final next = list[idx].copyWith(
+      enabled: !list[idx].enabled,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    list[idx] = next;
+    _appendLog(
+      serverId,
+      'system',
+      '[Content] 「${next.name}」を${next.enabled ? "有効" : "無効"}にしました',
+    );
+    return next;
+  }
+
+  @override
+  Future<void> deleteServerContent(String serverId, String itemId) async {
+    _checkNotDisposed();
+    final server = _requireServer(serverId);
+    final list = _ensureDemoContent(server);
+    final before = list.length;
+    list.removeWhere((i) => i.id == itemId);
+    if (list.length == before) {
+      throw ApiException(404, 'コンテンツが見つかりません: $itemId');
     }
   }
 

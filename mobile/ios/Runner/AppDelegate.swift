@@ -1,20 +1,27 @@
 import Darwin
 import Flutter
 import UIKit
+import UniformTypeIdentifiers
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
   private let channelName = "dev.koan0717.gameforge/android_server"
+  private let filesChannelName = "dev.koan0717.gameforge/files"
   private var isServerActive = false
   private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
   private var bgObserver: NSObjectProtocol?
   private var fgObserver: NSObjectProtocol?
+  private var pendingFilePickerResult: FlutterResult?
+  private let sharedCategories = [
+    "mods", "resourcepacks", "datapacks", "behavior_packs", "resource_packs", "worlds"
+  ]
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     UIDevice.current.isBatteryMonitoringEnabled = true
+    ensureSharedDirectories()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -27,6 +34,13 @@ import UIKit
       )
       channel.setMethodCallHandler { [weak self] call, result in
         self?.handleMethodCall(call, result: result)
+      }
+      let filesChannel = FlutterMethodChannel(
+        name: filesChannelName,
+        binaryMessenger: registrar.messenger()
+      )
+      filesChannel.setMethodCallHandler { [weak self] call, result in
+        self?.handleFilesMethodCall(call, result: result)
       }
     }
     registerLifecycleObservers()
@@ -219,5 +233,154 @@ import UIKit
     } catch {
       return (0.0, 0.0)
     }
+  }
+
+  private func documentsRootURL() -> URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+  }
+
+  private func ensureSharedDirectories() {
+    let fm = FileManager.default
+    let root = documentsRootURL()
+    for cat in sharedCategories {
+      let dir = root.appendingPathComponent(cat, isDirectory: true)
+      if !fm.fileExists(atPath: dir.path) {
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+      }
+    }
+  }
+
+  private func handleFilesMethodCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any]
+    switch call.method {
+    case "getSharedDirectory":
+      ensureSharedDirectories()
+      let category = (args?["category"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      let dir = category.isEmpty
+        ? documentsRootURL()
+        : documentsRootURL().appendingPathComponent(category, isDirectory: true)
+      try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      result(dir.path)
+    case "pickFile":
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self else { return }
+        if self.pendingFilePickerResult != nil {
+          result(FlutterError(code: "PICKER_BUSY", message: "ファイル選択画面は既に開いています", details: nil))
+          return
+        }
+        guard let presenter = self.topViewController() else {
+          result(FlutterError(code: "NO_VIEW", message: "ファイル選択画面を開けませんでした", details: nil))
+          return
+        }
+        self.pendingFilePickerResult = result
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        presenter.present(picker, animated: true)
+      }
+    case "listSharedFiles":
+      ensureSharedDirectories()
+      let category = (args?["category"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      result(listSharedFiles(category: category))
+    case "readSharedFile":
+      let path = (args?["path"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      if let payload = readSharedFile(path: path) {
+        result(payload)
+      } else {
+        result(FlutterError(code: "READ_ERROR", message: "ファイルを読み込めませんでした（上限50MB）", details: nil))
+      }
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func topViewController() -> UIViewController? {
+    var vc = window?.rootViewController
+    while let presented = vc?.presentedViewController {
+      vc = presented
+    }
+    return vc
+  }
+
+  private func listSharedFiles(category: String) -> [[String: Any]] {
+    let fm = FileManager.default
+    let root = documentsRootURL()
+    var targets: [URL] = []
+    if !category.isEmpty {
+      targets.append(root.appendingPathComponent(category, isDirectory: true))
+    }
+    targets.append(root)
+
+    var out: [[String: Any]] = []
+    var seen = Set<String>()
+    for dir in targets {
+      guard let urls = try? fm.contentsOfDirectory(
+        at: dir,
+        includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey],
+        options: [.skipsHiddenFiles]
+      ) else { continue }
+      for url in urls {
+        if seen.contains(url.path) { continue }
+        let vals = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
+        guard vals?.isRegularFile == true else { continue }
+        seen.insert(url.path)
+        let size = vals?.fileSize ?? 0
+        let modMs = Int64((vals?.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000)
+        out.append([
+          "name": url.lastPathComponent,
+          "path": url.path,
+          "size": size,
+          "modifiedMs": modMs,
+        ])
+      }
+    }
+    return out
+  }
+
+  private func readSharedFile(path: String) -> [String: Any]? {
+    let rootPath = documentsRootURL().standardizedFileURL.path
+    let targetURL = URL(fileURLWithPath: path).standardizedFileURL
+    guard targetURL.path.hasPrefix(rootPath) else { return nil }
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: targetURL.path),
+          let size = attrs[.size] as? NSNumber,
+          size.int64Value <= 50 * 1024 * 1024,
+          let data = try? Data(contentsOf: targetURL) else {
+      return nil
+    }
+    return [
+      "name": targetURL.lastPathComponent,
+      "size": data.count,
+      "bytes": FlutterStandardTypedData(bytes: data),
+    ]
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard let callback = pendingFilePickerResult else { return }
+    pendingFilePickerResult = nil
+    guard let url = urls.first else {
+      callback(nil)
+      return
+    }
+    let needsStop = url.startAccessingSecurityScopedResource()
+    defer {
+      if needsStop { url.stopAccessingSecurityScopedResource() }
+    }
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+          let size = attrs[.size] as? NSNumber,
+          size.int64Value <= 50 * 1024 * 1024,
+          let data = try? Data(contentsOf: url) else {
+      callback(FlutterError(code: "FILE_TOO_LARGE", message: "ファイル読み込みに失敗しました（上限50MB）", details: nil))
+      return
+    }
+    callback([
+      "name": url.lastPathComponent,
+      "size": data.count,
+      "bytes": FlutterStandardTypedData(bytes: data),
+    ])
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    pendingFilePickerResult?(nil)
+    pendingFilePickerResult = nil
   }
 }

@@ -1617,3 +1617,227 @@ class ConsoleStreamEvent {
     );
   }
 }
+
+class ServerWorld {
+  const ServerWorld({
+    required this.id,
+    required this.name,
+    required this.edition,
+    this.path = '',
+    this.active = false,
+    this.sizeBytes = 0,
+    this.seed = '',
+    this.levelType = 'default',
+    this.gameMode = 'survival',
+    this.difficulty = 'normal',
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String name;
+  final String edition; // 'java' | 'bedrock'
+  final String path;
+  final bool active;
+  final int sizeBytes;
+  final String seed;
+  final String levelType;
+  final String gameMode;
+  final String difficulty;
+  final DateTime updatedAt;
+
+  factory ServerWorld.fromJson(Map<String, dynamic> json) {
+    return ServerWorld(
+      id: _asString(json['id']),
+      name: _asString(json['name']),
+      edition: _asString(json['edition'], 'java'),
+      path: _asString(json['path']),
+      active: _asBool(json['active']),
+      sizeBytes: _asInt(json['sizeBytes']),
+      seed: _asString(json['seed']),
+      levelType: _asString(json['levelType'], 'default'),
+      gameMode: _asString(json['gameMode'], 'survival'),
+      difficulty: _asString(json['difficulty'], 'normal'),
+      updatedAt: _asDateTime(json['updatedAt']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'edition': edition,
+    'path': path,
+    'active': active,
+    'sizeBytes': sizeBytes,
+    'seed': seed,
+    'levelType': levelType,
+    'gameMode': gameMode,
+    'difficulty': difficulty,
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+  };
+
+  ServerWorld copyWith({
+    String? id,
+    String? name,
+    String? edition,
+    String? path,
+    bool? active,
+    int? sizeBytes,
+    String? seed,
+    String? levelType,
+    String? gameMode,
+    String? difficulty,
+    DateTime? updatedAt,
+  }) {
+    return ServerWorld(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      edition: edition ?? this.edition,
+      path: path ?? this.path,
+      active: active ?? this.active,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      seed: seed ?? this.seed,
+      levelType: levelType ?? this.levelType,
+      gameMode: gameMode ?? this.gameMode,
+      difficulty: difficulty ?? this.difficulty,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
+
+class ServerWorldsSnapshot {
+  const ServerWorldsSnapshot({
+    required this.edition,
+    required this.activeWorld,
+    required this.worlds,
+  });
+
+  final String edition;
+  final String activeWorld;
+  final List<ServerWorld> worlds;
+
+  factory ServerWorldsSnapshot.fromJson(Map<String, dynamic> json) {
+    final raw = json['worlds'];
+    return ServerWorldsSnapshot(
+      edition: _asString(json['edition'], 'java'),
+      activeWorld: _asString(json['activeWorld'], 'world'),
+      worlds: raw is List
+          ? raw
+                .whereType<Map>()
+                .map((e) => ServerWorld.fromJson(e.cast<String, dynamic>()))
+                .toList()
+          : const [],
+    );
+  }
+}
+
+class ServerContentItem {
+  const ServerContentItem({
+    required this.id,
+    required this.category,
+    required this.name,
+    required this.fileName,
+    this.sizeBytes = 0,
+    this.enabled = true,
+    this.packUuid = '',
+    this.packVersion = '',
+    this.description = '',
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String category; // mods | resourcepacks | datapacks | behavior_packs | resource_packs
+  final String name;
+  final String fileName;
+  final int sizeBytes;
+  final bool enabled;
+  final String packUuid;
+  final String packVersion;
+  final String description;
+  final DateTime updatedAt;
+
+  factory ServerContentItem.fromJson(Map<String, dynamic> json) {
+    return ServerContentItem(
+      id: _asString(json['id']),
+      category: _asString(json['category']),
+      name: _asString(json['name']),
+      fileName: _asString(json['fileName']),
+      sizeBytes: _asInt(json['sizeBytes']),
+      enabled: _asBool(json['enabled'], true),
+      packUuid: _asString(json['packUuid']),
+      packVersion: _asString(json['packVersion']),
+      description: _asString(json['description']),
+      updatedAt: _asDateTime(json['updatedAt']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'category': category,
+    'name': name,
+    'fileName': fileName,
+    'sizeBytes': sizeBytes,
+    'enabled': enabled,
+    'packUuid': packUuid,
+    'packVersion': packVersion,
+    'description': description,
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+  };
+
+  ServerContentItem copyWith({
+    String? id,
+    String? category,
+    String? name,
+    String? fileName,
+    int? sizeBytes,
+    bool? enabled,
+    String? packUuid,
+    String? packVersion,
+    String? description,
+    DateTime? updatedAt,
+  }) {
+    return ServerContentItem(
+      id: id ?? this.id,
+      category: category ?? this.category,
+      name: name ?? this.name,
+      fileName: fileName ?? this.fileName,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      enabled: enabled ?? this.enabled,
+      packUuid: packUuid ?? this.packUuid,
+      packVersion: packVersion ?? this.packVersion,
+      description: description ?? this.description,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
+
+class ServerContentSnapshot {
+  const ServerContentSnapshot({
+    required this.edition,
+    required this.categories,
+    required this.items,
+  });
+
+  final String edition;
+  final List<String> categories;
+  final List<ServerContentItem> items;
+
+  factory ServerContentSnapshot.fromJson(Map<String, dynamic> json) {
+    final cats = json['categories'];
+    final raw = json['items'];
+    return ServerContentSnapshot(
+      edition: _asString(json['edition'], 'java'),
+      categories: cats is List
+          ? cats.map((e) => e.toString()).toList()
+          : const [],
+      items: raw is List
+          ? raw
+                .whereType<Map>()
+                .map(
+                  (e) => ServerContentItem.fromJson(e.cast<String, dynamic>()),
+                )
+                .toList()
+          : const [],
+    );
+  }
+}
+

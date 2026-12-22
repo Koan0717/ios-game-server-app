@@ -555,6 +555,155 @@ class RemoteGameServerRepository implements GameServerRepository {
   }
 
   @override
+  Future<ServerWorldsSnapshot> listWorlds(String serverId) async {
+    final json = await _requestJson('GET', '/api/v1/servers/$serverId/worlds');
+    return ServerWorldsSnapshot.fromJson(json);
+  }
+
+  @override
+  Future<ServerWorld> createWorld(
+    String serverId, {
+    required String name,
+    String seed = '',
+    String levelType = 'default',
+    String gameMode = 'survival',
+    String difficulty = 'normal',
+    bool activate = true,
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/servers/$serverId/worlds',
+      body: {
+        'name': name,
+        'seed': seed,
+        'levelType': levelType,
+        'gameMode': gameMode,
+        'difficulty': difficulty,
+        'activate': activate,
+      },
+    );
+    return ServerWorld.fromJson(
+      (json['world'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  @override
+  Future<ServerWorldsSnapshot> activateWorld(
+    String serverId,
+    String worldName,
+  ) async {
+    final encoded = Uri.encodeComponent(worldName);
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/servers/$serverId/worlds/$encoded/activate',
+    );
+    return ServerWorldsSnapshot.fromJson(json);
+  }
+
+  @override
+  Future<BackupRecord> backupWorld(
+    String serverId,
+    String worldName, {
+    String? label,
+  }) async {
+    final encoded = Uri.encodeComponent(worldName);
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/servers/$serverId/worlds/$encoded/backup',
+      body: {if (label != null && label.isNotEmpty) 'label': label},
+    );
+    return BackupRecord.fromJson(
+      (json['backup'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  @override
+  Future<ServerWorld> importWorld(
+    String serverId, {
+    required String worldName,
+    required String fileName,
+    required List<int> bytes,
+    bool activate = false,
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/servers/$serverId/worlds/import',
+      body: {
+        'worldName': worldName,
+        'fileName': fileName,
+        'contentBase64': base64Encode(bytes),
+        'activate': activate,
+      },
+    );
+    return ServerWorld.fromJson(
+      (json['world'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  @override
+  Future<void> deleteWorld(String serverId, String worldName) {
+    final encoded = Uri.encodeComponent(worldName);
+    return _requestVoid('DELETE', '/api/v1/servers/$serverId/worlds/$encoded');
+  }
+
+  @override
+  Future<ServerContentSnapshot> listServerContent(
+    String serverId, {
+    String? category,
+  }) async {
+    final q = (category != null && category.isNotEmpty)
+        ? '?category=${Uri.encodeQueryComponent(category)}'
+        : '';
+    final json = await _requestJson(
+      'GET',
+      '/api/v1/servers/$serverId/content$q',
+    );
+    return ServerContentSnapshot.fromJson(json);
+  }
+
+  @override
+  Future<ServerContentItem> uploadServerContent(
+    String serverId, {
+    required String category,
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/servers/$serverId/content/upload',
+      body: {
+        'category': category,
+        'fileName': fileName,
+        'contentBase64': base64Encode(bytes),
+      },
+    );
+    return ServerContentItem.fromJson(
+      (json['item'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  @override
+  Future<ServerContentItem> toggleServerContent(
+    String serverId,
+    String itemId,
+  ) async {
+    final encoded = Uri.encodeComponent(itemId);
+    final json = await _requestJson(
+      'POST',
+      '/api/v1/servers/$serverId/content/$encoded/toggle',
+    );
+    return ServerContentItem.fromJson(
+      (json['item'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  @override
+  Future<void> deleteServerContent(String serverId, String itemId) {
+    final encoded = Uri.encodeComponent(itemId);
+    return _requestVoid('DELETE', '/api/v1/servers/$serverId/content/$encoded');
+  }
+
+  @override
   Future<LanRoomState> getRoomState(String serverId) async {
     final json = await _requestJson('GET', '/api/v1/rooms/$serverId');
     return LanRoomState.fromJson({

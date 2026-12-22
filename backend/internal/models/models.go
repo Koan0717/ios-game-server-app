@@ -201,6 +201,35 @@ type BackupRecord struct {
 	FilePath  string    `json:"filePath"`
 }
 
+// ServerWorld describes a Minecraft Java or Bedrock world directory inside a server.
+type ServerWorld struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Edition    string    `json:"edition"` // "java" | "bedrock"
+	Path       string    `json:"path"`
+	Active     bool      `json:"active"`
+	SizeBytes  int64     `json:"sizeBytes"`
+	Seed       string    `json:"seed"`
+	LevelType  string    `json:"levelType"`
+	GameMode   string    `json:"gameMode"`
+	Difficulty string    `json:"difficulty"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// ServerContentItem describes an installed MOD, resource pack, data pack, or Bedrock BP/RP.
+type ServerContentItem struct {
+	ID          string    `json:"id"`
+	Category    string    `json:"category"` // "mods" | "resourcepacks" | "datapacks" | "behavior_packs" | "resource_packs"
+	Name        string    `json:"name"`
+	FileName    string    `json:"fileName"`
+	SizeBytes   int64     `json:"sizeBytes"`
+	Enabled     bool      `json:"enabled"`
+	PackUUID    string    `json:"packUuid"`
+	PackVersion string    `json:"packVersion"`
+	Description string    `json:"description"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
 // RoomPlayer represents a connected participant in a built-in LAN room.
 type RoomPlayer struct {
 	ID       string    `json:"id"`
