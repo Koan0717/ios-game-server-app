@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../server_detail/widgets/qr_share_dialog.dart';
 import '../../wizard/create_server_wizard_screen.dart';
 import 'mobile_setup_guide_sheet.dart';
+import 'upnp_port_forward_card.dart';
 
 /// Reusable panel exposing an active on-device server to the internet via
 /// playit.gg / Tailscale status monitoring, Reverse Tunnel Relay, UPnP, or Termux / MOD PC.
@@ -103,21 +104,6 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
         );
   }
 
-  Future<void> _mapUpnp() async {
-    if (!widget.serverRunning || widget.localPort <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('先に上の端末サーバーを起動してください')),
-      );
-      return;
-    }
-    await ref.read(upnpPortMapperProvider.notifier).mapPort(
-          internalPort: widget.localPort,
-          externalPort: widget.localPort,
-          protocol: widget.protocol.toUpperCase() == 'UDP' ? 'UDP' : 'TCP',
-          description: 'GameForge ${widget.serverName}',
-        );
-  }
-
   Future<void> _openAddEndpointDialog(String? tailscaleIp) async {
     final result = await showDialog<
         ({
@@ -182,11 +168,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.public_rounded,
-                color: AppColors.primary,
-                size: 20,
-              ),
+              const Icon(Icons.public_rounded,
+                  color: AppColors.primary, size: 20),
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
@@ -200,10 +183,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
               ),
               if (anyOnline)
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: AppColors.running.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(999),
@@ -275,7 +256,13 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
           const SizedBox(height: 12),
           if (_selectedMode == 0) _buildExternalMonitorSection(extState),
           if (_selectedMode == 1) _buildRelaySection(tunnel),
-          if (_selectedMode == 2) _buildUpnpSection(upnp),
+          if (_selectedMode == 2)
+            UpnpPortForwardCard(
+              serverName: widget.serverName,
+              defaultPort: widget.localPort,
+              defaultProtocol: widget.protocol,
+              showHeader: false,
+            ),
           if (_selectedMode == 3)
             (isIos ? _buildIosModPcSection() : _buildTermuxSection()),
         ],
@@ -288,7 +275,6 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Live Tailscale VPN detection strip
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
@@ -337,16 +323,13 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
           ),
         ),
         const SizedBox(height: 10),
-
-        // Toolbar buttons
         Row(
           children: [
             Expanded(
               child: FilledButton.icon(
                 onPressed: () => _openAddEndpointDialog(tsIp),
                 style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
+                    visualDensity: VisualDensity.compact),
                 icon: const Icon(Icons.add_link_rounded, size: 17),
                 label: const Text('外部アドレス登録', style: TextStyle(fontSize: 12)),
               ),
@@ -357,9 +340,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                   ? null
                   : () =>
                       ref.read(externalEndpointsProvider.notifier).checkAll(),
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-              ),
+              style:
+                  OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
               icon: extState.isCheckingAll
                   ? const SizedBox(
                       width: 14,
@@ -372,7 +354,6 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
           ],
         ),
         const SizedBox(height: 10),
-
         if (extState.endpoints.isEmpty)
           Container(
             width: double.infinity,
@@ -426,9 +407,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                             children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
+                                    horizontal: 7, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: AppColors.surfaceHigh,
                                   borderRadius: BorderRadius.circular(6),
@@ -455,9 +434,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
+                                horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
                               color: color.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(999),
@@ -469,9 +446,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                                   width: 6,
                                   height: 6,
                                   decoration: BoxDecoration(
-                                    color: color,
-                                    shape: BoxShape.circle,
-                                  ),
+                                      color: color, shape: BoxShape.circle),
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
@@ -516,9 +491,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                       Text(
                         ep.detail!,
                         style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.running,
-                        ),
+                            fontSize: 11.5, color: AppColors.running),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -542,18 +515,19 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                       runSpacing: 6,
                       children: [
                         OutlinedButton.icon(
-                          onPressed: ep.status ==
-                                  ExternalEndpointStatus.checking
-                              ? null
-                              : () => ref
-                                  .read(externalEndpointsProvider.notifier)
-                                  .checkEndpoint(ep.id),
+                          onPressed:
+                              ep.status == ExternalEndpointStatus.checking
+                                  ? null
+                                  : () => ref
+                                      .read(externalEndpointsProvider.notifier)
+                                      .checkEndpoint(ep.id),
                           style: OutlinedButton.styleFrom(
                             visualDensity: VisualDensity.compact,
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),
                           icon: const Icon(Icons.network_ping_rounded, size: 15),
-                          label: const Text('確認', style: TextStyle(fontSize: 11.5)),
+                          label: const Text('確認',
+                              style: TextStyle(fontSize: 11.5)),
                         ),
                         OutlinedButton.icon(
                           onPressed: () => _copy(ep.address, ep.provider.label),
@@ -562,7 +536,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),
                           icon: const Icon(Icons.copy_rounded, size: 15),
-                          label: const Text('コピー', style: TextStyle(fontSize: 11.5)),
+                          label: const Text('コピー',
+                              style: TextStyle(fontSize: 11.5)),
                         ),
                         OutlinedButton.icon(
                           onPressed: () => showQrShareDialog(
@@ -577,7 +552,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                           ),
                           icon: const Icon(Icons.qr_code_2_rounded, size: 15),
-                          label: const Text('QR', style: TextStyle(fontSize: 11.5)),
+                          label: const Text('QR',
+                              style: TextStyle(fontSize: 11.5)),
                         ),
                         IconButton(
                           tooltip: '削除',
@@ -648,10 +624,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
             ),
             child: Text(
               error,
-              style: const TextStyle(
-                color: AppColors.error,
-                fontSize: 12,
-              ),
+              style: const TextStyle(color: AppColors.error, fontSize: 12),
             ),
           ),
         ],
@@ -696,9 +669,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                   Text(
                     'WS: $publicWsUrl',
                     style: AppTheme.consoleStyleWithColor(
-                      AppColors.textSecondary,
-                      fontSize: 11,
-                    ),
+                        AppColors.textSecondary, fontSize: 11),
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -709,16 +680,12 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                     Text(
                       '外部接続: ${tunnel.connectedClients} 件',
                       style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
+                          fontSize: 12, color: AppColors.textSecondary),
                     ),
                     Text(
                       '転送量: ${_formatBytes(tunnel.bytesTransferred as int)}',
                       style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
+                          fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
                 ),
@@ -740,9 +707,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                           title: '${widget.serverName} (外部公開)',
                           connectAddress: publicAddr,
                           protocol: widget.protocol,
-                          roomCode: widget.roomCode.isEmpty
-                              ? null
-                              : widget.roomCode,
+                          roomCode:
+                              widget.roomCode.isEmpty ? null : widget.roomCode,
                           subtitle: '外部ネットワークから接続できます',
                         ),
                         icon: const Icon(Icons.qr_code_2_rounded, size: 16),
@@ -770,7 +736,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                   label: const Text('トンネルを切断'),
                 )
               : FilledButton.icon(
-                  onPressed: (!isSupported || isConnecting) ? null : _startTunnel,
+                  onPressed:
+                      (!isSupported || isConnecting) ? null : _startTunnel,
                   icon: isConnecting
                       ? const SizedBox(
                           width: 16,
@@ -778,141 +745,7 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.rocket_launch_rounded, size: 18),
-                  label: Text(
-                    isConnecting ? '接続中…' : '外部公開トンネルを開始',
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildUpnpSection(dynamic upnp) {
-    final isMapped = upnp.isMapped as bool;
-    final isWorking = upnp.isWorking as bool;
-    final isSupported = upnp.isSupported as bool;
-    final error = upnp.error as String?;
-    final publicAddr = upnp.publicAddress as String?;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          '自宅 Wi-Fi ルーターが UPnP に対応している場合、外部ポートを自動開放してグローバル IP で直接公開します。',
-          style: TextStyle(
-            fontSize: 12,
-            color: AppColors.textSecondary,
-            height: 1.4,
-          ),
-        ),
-        if (error != null && error.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.starting.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: AppColors.starting.withValues(alpha: 0.45),
-              ),
-            ),
-            child: Text(
-              error,
-              style: const TextStyle(
-                color: AppColors.starting,
-                fontSize: 12,
-              ),
-            ),
-          ),
-        ],
-        if (isMapped && publicAddr != null) ...[
-          const SizedBox(height: 10),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.bg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: AppColors.running.withValues(alpha: 0.45),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Gateway: ${upnp.gatewayName ?? 'Router'}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                SelectableText(
-                  publicAddr,
-                  style: AppTheme.consoleStyleWithColor(
-                    AppColors.running,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _copy(publicAddr, 'グローバルIP'),
-                        icon: const Icon(Icons.copy_rounded, size: 16),
-                        label: const Text('コピー'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => showQrShareDialog(
-                          context,
-                          title: '${widget.serverName} (UPnP)',
-                          connectAddress: publicAddr,
-                          protocol: upnp.protocol as String,
-                          subtitle: 'ルーター自動開放経由で接続',
-                        ),
-                        icon: const Icon(Icons.qr_code_2_rounded, size: 16),
-                        label: const Text('QR共有'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 10),
-        SizedBox(
-          width: double.infinity,
-          child: isMapped
-              ? OutlinedButton.icon(
-                  onPressed: () =>
-                      ref.read(upnpPortMapperProvider.notifier).unmapPort(),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    side: const BorderSide(color: AppColors.error),
-                  ),
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  label: const Text('開放を解除'),
-                )
-              : FilledButton.icon(
-                  onPressed: (!isSupported || isWorking) ? null : _mapUpnp,
-                  icon: isWorking
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.router_rounded, size: 18),
-                  label: Text(
-                    isWorking ? 'ルーター探索中…' : 'ルーター自動開放 (UPnP)',
-                  ),
+                  label: Text(isConnecting ? '接続中…' : '外部公開トンネルを開始'),
                 ),
         ),
       ],
@@ -988,7 +821,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
             MinecraftModLoader.vanilla,
           ].map((loader) {
             return ChoiceChip(
-              label: Text(loader.displayName, style: const TextStyle(fontSize: 11.5)),
+              label: Text(loader.displayName,
+                  style: const TextStyle(fontSize: 11.5)),
               selected: _termuxLoader == loader,
               onSelected: (_) => setState(() => _termuxLoader = loader),
               visualDensity: VisualDensity.compact,
@@ -1021,11 +855,13 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
             }),
             ActionChip(
               label: Text(
-                _termuxShowAllVersions ? '折りたたむ' : 'すべて表示 (${kMinecraftVersionPresets.length})',
+                _termuxShowAllVersions
+                    ? '折りたたむ'
+                    : 'すべて表示 (${kMinecraftVersionPresets.length})',
                 style: const TextStyle(fontSize: 11.5),
               ),
-              onPressed: () =>
-                  setState(() => _termuxShowAllVersions = !_termuxShowAllVersions),
+              onPressed: () => setState(
+                  () => _termuxShowAllVersions = !_termuxShowAllVersions),
               visualDensity: VisualDensity.compact,
             ),
           ],
@@ -1050,7 +886,8 @@ class _ExternalAccessPanelState extends ConsumerState<ExternalAccessPanel> {
             }),
             ...[1024, 2048, 3072, 4096].map((mb) {
               return ChoiceChip(
-                label: Text('${mb ~/ 1024}GB', style: const TextStyle(fontSize: 11.5)),
+                label: Text('${mb ~/ 1024}GB',
+                    style: const TextStyle(fontSize: 11.5)),
                 selected: _termuxMaxMb == mb,
                 onSelected: (_) => setState(() => _termuxMaxMb = mb),
                 visualDensity: VisualDensity.compact,
@@ -1109,12 +946,6 @@ class _AddEndpointDialogState extends State<_AddEndpointDialog> {
   String _protocol = 'mc-java';
 
   @override
-  void initState() {
-    super.initState();
-    _addressController.text = '';
-  }
-
-  @override
   void dispose() {
     _labelController.dispose();
     _addressController.dispose();
@@ -1126,7 +957,8 @@ class _AddEndpointDialogState extends State<_AddEndpointDialog> {
       switch (_provider) {
         case ExternalProviderType.playit:
           _labelController.text = 'playit.gg 公開トンネル';
-          _addressController.text = 'your-tunnel.gl.joinmc.link:${widget.defaultPort}';
+          _addressController.text =
+              'your-tunnel.gl.joinmc.link:${widget.defaultPort}';
           break;
         case ExternalProviderType.tailscale:
           final ip = widget.defaultTailscaleIp ?? '100.80.12.34';
@@ -1183,12 +1015,19 @@ class _AddEndpointDialogState extends State<_AddEndpointDialog> {
                 isDense: true,
               ),
               items: const [
-                DropdownMenuItem(value: 'mc-java', child: Text('Minecraft Java (TCP SLP)', overflow: TextOverflow.ellipsis)),
-                DropdownMenuItem(value: 'mc-bedrock', child: Text('Minecraft 統合版 (UDP RakNet)', overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(
+                    value: 'mc-java',
+                    child: Text('Minecraft Java (TCP SLP)',
+                        overflow: TextOverflow.ellipsis)),
+                DropdownMenuItem(
+                    value: 'mc-bedrock',
+                    child: Text('Minecraft 統合版 (UDP RakNet)',
+                        overflow: TextOverflow.ellipsis)),
                 DropdownMenuItem(value: 'tcp', child: Text('TCP 一般')),
                 DropdownMenuItem(value: 'udp', child: Text('UDP 一般')),
                 DropdownMenuItem(value: 'http', child: Text('HTTP / HTTPS')),
-                DropdownMenuItem(value: 'ws', child: Text('WebSocket (WS / WSS)')),
+                DropdownMenuItem(
+                    value: 'ws', child: Text('WebSocket (WS / WSS)')),
               ],
               onChanged: (v) {
                 if (v != null) setState(() => _protocol = v);
@@ -1220,8 +1059,7 @@ class _AddEndpointDialogState extends State<_AddEndpointDialog> {
                 icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
                 label: const Text('入力例を自動入力', style: TextStyle(fontSize: 12)),
                 style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
+                    visualDensity: VisualDensity.compact),
               ),
             ),
           ],
