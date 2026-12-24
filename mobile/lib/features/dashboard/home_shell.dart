@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/feature_flags.dart';
+import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../cloud_vps/cloud_vps_screen.dart';
 import '../hosts/hosts_screen.dart';
 import '../lan_room/lan_room_screen.dart';
@@ -11,11 +13,9 @@ import '../settings/settings_screen.dart';
 import '../windows_studio/windows_studio_screen.dart';
 import 'dashboard_screen.dart';
 
-/// Main authenticated shell with a bottom [NavigationBar] on mobile/Web and a
-/// [NavigationRail] including Windows Server Studio on Windows desktop.
-///
-/// The paid Cloud VPS tab is unreleased and only appears when built with
-/// `--dart-define=GAMEFORGE_CLOUD_VPS=true` (see [cloudVpsEnabledProvider]).
+/// Responsive authenticated shell:
+/// - Extended/compact sidebar [NavigationRail] with brand header on Windows and wide tablets/desktops
+/// - Clean bottom [NavigationBar] on iOS/Android phones
 class HomeShell extends ConsumerWidget {
   const HomeShell({super.key});
 
@@ -25,67 +25,154 @@ class HomeShell extends ConsumerWidget {
         !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
     final cloudVpsEnabled = ref.watch(cloudVpsEnabledProvider);
     final selectedIndex = ref.watch(selectedHomeTabProvider);
+    final mode = ref.watch(appModeProvider);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final useSidebar = isWindowsDesktop || screenWidth >= AppTheme.desktopBreakpoint;
+    final extendedSidebar = screenWidth >= AppTheme.wideDesktopBreakpoint;
+
     void selectTab(int index) {
       ref.read(selectedHomeTabProvider.notifier).select(index);
     }
 
-    if (isWindowsDesktop) {
-      final hostsIndex = cloudVpsEnabled ? 4 : 3;
-      final destinations = <NavigationRailDestination>[
-        const NavigationRailDestination(
-          icon: Icon(Icons.desktop_windows_outlined),
-          selectedIcon: Icon(Icons.desktop_windows_rounded),
-          label: Text('Windows構築'),
+    final hostsIndex = (isWindowsDesktop ? 1 : 0) + (cloudVpsEnabled ? 3 : 2);
+
+    final pages = <Widget>[
+      if (isWindowsDesktop) const WindowsStudioScreen(),
+      DashboardScreen(onOpenHostsTab: () => selectTab(hostsIndex)),
+      const LanRoomScreen(),
+      if (cloudVpsEnabled) const CloudVpsScreen(),
+      const HostsScreen(),
+      const SettingsScreen(),
+    ];
+
+    final navItems = <({IconData icon, IconData selectedIcon, String label})>[
+      if (isWindowsDesktop)
+        (
+          icon: Icons.desktop_windows_outlined,
+          selectedIcon: Icons.desktop_windows_rounded,
+          label: 'Windows構築',
         ),
-        const NavigationRailDestination(
-          icon: Icon(Icons.dns_outlined),
-          selectedIcon: Icon(Icons.dns_rounded),
-          label: Text('サーバー'),
+      (
+        icon: Icons.dns_outlined,
+        selectedIcon: Icons.dns_rounded,
+        label: 'サーバー',
+      ),
+      (
+        icon: Icons.wifi_tethering_outlined,
+        selectedIcon: Icons.wifi_tethering_rounded,
+        label: '端末サーバー',
+      ),
+      if (cloudVpsEnabled)
+        (
+          icon: Icons.cloud_outlined,
+          selectedIcon: Icons.cloud_rounded,
+          label: 'クラウドVPS',
         ),
-        const NavigationRailDestination(
-          icon: Icon(Icons.wifi_tethering_outlined),
-          selectedIcon: Icon(Icons.wifi_tethering_rounded),
-          label: Text('端末サーバー'),
-        ),
-        if (cloudVpsEnabled)
-          const NavigationRailDestination(
-            icon: Icon(Icons.cloud_outlined),
-            selectedIcon: Icon(Icons.cloud_rounded),
-            label: Text('クラウドVPS'),
-          ),
-        const NavigationRailDestination(
-          icon: Icon(Icons.hub_outlined),
-          selectedIcon: Icon(Icons.hub_rounded),
-          label: Text('ホスト'),
-        ),
-        const NavigationRailDestination(
-          icon: Icon(Icons.settings_outlined),
-          selectedIcon: Icon(Icons.settings_rounded),
-          label: Text('設定'),
-        ),
-      ];
-      final safeIndex = selectedIndex.clamp(0, destinations.length - 1);
+      (
+        icon: Icons.hub_outlined,
+        selectedIcon: Icons.hub_rounded,
+        label: 'ホスト',
+      ),
+      (
+        icon: Icons.settings_outlined,
+        selectedIcon: Icons.settings_rounded,
+        label: '設定',
+      ),
+    ];
+
+    final safeIndex = selectedIndex.clamp(0, navItems.length - 1);
+
+    if (useSidebar) {
+      final isDemo = mode == AppMode.demo;
       return Scaffold(
         body: Row(
           children: [
-            NavigationRail(
-              selectedIndex: safeIndex,
-              onDestinationSelected: selectTab,
-              labelType: NavigationRailLabelType.all,
-              destinations: destinations,
+            Container(
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(right: BorderSide(color: AppColors.border)),
+              ),
+              child: NavigationRail(
+                extended: extendedSidebar,
+                minWidth: 80,
+                minExtendedWidth: 212,
+                backgroundColor: Colors.transparent,
+                selectedIndex: safeIndex,
+                onDestinationSelected: selectTab,
+                labelType: extendedSidebar
+                    ? NavigationRailLabelType.none
+                    : NavigationRailLabelType.all,
+                leading: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    extendedSidebar ? 12 : 0,
+                    14,
+                    extendedSidebar ? 12 : 0,
+                    18,
+                  ),
+                  child: extendedSidebar
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _BrandLogo(size: 36),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'GameForge',
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (isDemo
+                                            ? AppColors.accent
+                                            : AppColors.running)
+                                        .withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    isDemo ? 'デモモード' : 'ライブ接続',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDemo
+                                          ? AppColors.accent
+                                          : AppColors.running,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        )
+                      : _BrandLogo(size: 38),
+                ),
+                destinations: navItems
+                    .map(
+                      (item) => NavigationRailDestination(
+                        icon: Icon(item.icon),
+                        selectedIcon: Icon(item.selectedIcon),
+                        label: Text(item.label),
+                      ),
+                    )
+                    .toList(),
+              ),
             ),
-            const VerticalDivider(width: 1),
             Expanded(
               child: IndexedStack(
                 index: safeIndex,
-                children: [
-                  const WindowsStudioScreen(),
-                  DashboardScreen(onOpenHostsTab: () => selectTab(hostsIndex)),
-                  const LanRoomScreen(),
-                  if (cloudVpsEnabled) const CloudVpsScreen(),
-                  const HostsScreen(),
-                  const SettingsScreen(),
-                ],
+                children: pages,
               ),
             ),
           ],
@@ -93,51 +180,62 @@ class HomeShell extends ConsumerWidget {
       );
     }
 
-    final hostsIndex = cloudVpsEnabled ? 3 : 2;
-    final destinations = <NavigationDestination>[
-      const NavigationDestination(
-        icon: Icon(Icons.dns_outlined),
-        selectedIcon: Icon(Icons.dns_rounded),
-        label: 'サーバー',
-      ),
-      const NavigationDestination(
-        icon: Icon(Icons.wifi_tethering_outlined),
-        selectedIcon: Icon(Icons.wifi_tethering_rounded),
-        label: '端末サーバー',
-      ),
-      if (cloudVpsEnabled)
-        const NavigationDestination(
-          icon: Icon(Icons.cloud_outlined),
-          selectedIcon: Icon(Icons.cloud_rounded),
-          label: 'クラウドVPS',
-        ),
-      const NavigationDestination(
-        icon: Icon(Icons.hub_outlined),
-        selectedIcon: Icon(Icons.hub_rounded),
-        label: 'ホスト',
-      ),
-      const NavigationDestination(
-        icon: Icon(Icons.settings_outlined),
-        selectedIcon: Icon(Icons.settings_rounded),
-        label: '設定',
-      ),
-    ];
-    final mobileIndex = selectedIndex.clamp(0, destinations.length - 1);
     return Scaffold(
       body: IndexedStack(
-        index: mobileIndex,
-        children: [
-          DashboardScreen(onOpenHostsTab: () => selectTab(hostsIndex)),
-          const LanRoomScreen(),
-          if (cloudVpsEnabled) const CloudVpsScreen(),
-          const HostsScreen(),
-          const SettingsScreen(),
-        ],
+        index: safeIndex,
+        children: pages,
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: mobileIndex,
-        onDestinationSelected: selectTab,
-        destinations: destinations,
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: NavigationBar(
+          selectedIndex: safeIndex,
+          onDestinationSelected: selectTab,
+          destinations: navItems
+              .map(
+                (item) => NavigationDestination(
+                  icon: Icon(item.icon),
+                  selectedIcon: Icon(item.selectedIcon),
+                  label: item.label,
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+  }
+}
+
+class _BrandLogo extends StatelessWidget {
+  const _BrandLogo({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.primary.withValues(alpha: 0.28),
+            AppColors.accent.withValues(alpha: 0.28),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.5),
+          width: 1.2,
+        ),
+      ),
+      child: Icon(
+        Icons.dns_rounded,
+        color: AppColors.primary,
+        size: size * 0.54,
       ),
     );
   }
