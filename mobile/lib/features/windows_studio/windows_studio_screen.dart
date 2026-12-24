@@ -235,7 +235,7 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
                   ref.read(windowsStudioProvider.notifier).prepareWorkspace();
                 },
                 icon: const Icon(Icons.save_rounded, size: 18),
-                label: const Text('構成ファイル生成 (start.bat / user_jvm_args.txt)'),
+                label: const Text('構成ファイル生成'),
               ),
               if (st.isRunning)
                 OutlinedButton.icon(
@@ -770,6 +770,18 @@ class _WindowsStudioScreenState extends ConsumerState<WindowsStudioScreen> {
                 ),
               ),
             ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () {
+                  _applyTextToConfig();
+                  ref.read(windowsStudioProvider.notifier).prepareWorkspace();
+                },
+                icon: const Icon(Icons.save_rounded, size: 18),
+                label: const Text('構成ファイル生成 (start.bat / user_jvm_args.txt)'),
+              ),
+            ),
           ],
         ),
       ),
